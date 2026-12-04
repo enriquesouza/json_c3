@@ -1,0 +1,27 @@
+{
+  // Compiled and tested with c3c 0.8.x.
+  "langrev": "1",
+  "warnings": [ "no-unused" ],
+  "dependency-search-paths": [ "lib" ],
+  // Pure stdlib: no C libraries, no external dependencies.
+  "dependencies": [],
+  "authors": [ "Enrique Souza" ],
+  "version": "0.1.0",
+  "sources": [ "src/**" ],
+  "test-sources": [ "test/**" ],
+  "linked-libraries": [],
+  "output": "build",
+  "targets": {
+    // The library package, json_c3.c3l, to depend on from another project.
+    // This is the default target: "c3c build" produces it in build/.
+    "json_c3": {
+      "type": "source-lib"
+    },
+    // The same library, already compiled, to link directly.
+    "json_c3_static": {
+      "type": "static-lib"
+    }
+  },
+  "cpu": "generic",
+  "opt": "O0"
+}

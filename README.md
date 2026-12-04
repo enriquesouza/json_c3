@@ -1,0 +1,123 @@
+# json_c3
+
+A byte-exact JSON writer and a strict JSON reader for [C3](https://c3-lang.org) — pure stdlib, no C libraries, no dependencies.
+
+Ported from a production C/C3 API codebase where the wire contract with `serde_json` (Rust) was frozen byte for byte; the suites pin every law below.
+
+## The writer: compact output, `serde_json::to_string`-exact
+
+`JsonWriter` appends compact JSON (no spaces) into its own `DString`, exactly like `serde_json::to_string`.
+
+### Escaping is the frozen contract
+
+String escaping is **byte-exact with serde_json's default formatter**:
+
+| byte | output |
+|---|---|
+| `"` (0x22) | `\"` |
+| `\` (0x5C) | `\\` |
+| `\b` `\t` `\n` `\f` `\r` | short forms, as serde_json prints them |
+| every other control byte < 0x20 | `\u00xx` with **lowercase** hex digits |
+| everything else — UTF-8 multibyte sequences and DEL (0x7F) included | passes through untouched |
+
+This table is the wire law; the library does not "improve" it. Keys are escaped exactly like values.
+
+### Presence doors
+
+`c3c 0.8.6` rejects optional parameters, so presence travels as has-flag pairs:
+
+- `writeTextIfPresentToTheJsonObject` — skip the field entirely when absent (`serde` `skip_serializing_if = "Option::is_none"`);
+- `writeTheTextOrNullToTheJsonObject` / `writeTheNumberOrNullToTheJsonObject` / `writeTheBooleanOrNullToTheJsonObject` — an explicit `null` field when absent (the `Option` that stays);
+- zero and `false` are **values**, never absence.
+
+### The double door: `%.17g`
+
+`formatTheRealNumberAsResponseText` is the library's **one deliberate divergence from serde_json**: no hand-written shortest-round-trip ladder — the door answers through the stdlib spelling `string::tformat("%.17g", ...)` (measured shortest-round-trip digits) and pins what it produces. Divergences from serde_json's ryu output, all deliberate and test-pinned:
+
+- whole numbers print without the `".0"` — `1.0` → `"1"`, `0.0` → `"0"`, `-0.0` → `"-0"` (serde_json: `"1.0"`, `"0.0"`, `"-0.0"`);
+- magnitudes past ~1e15 print exponent text — `1e20` → `"1e+20"` (serde_json: `"1e20"`);
+- non-finite values answer `"null"`, exactly like serde_json.
+
+### Other writer laws
+
+- A value outside any open container writes **nothing** (a naked value is a caller bug — never emit invalid JSON).
+- Nesting past `JSON_MAXIMUM_WRITER_NESTING_DEPTH` (32) silently stops opening new containers.
+- `writeRawNumberToTheJsonObject` accepts only plain-decimal text — `[minus] digits [. digits]` — and writes anything else as nothing: no float math, no exponent, no trailing dot.
+- `writeRawJsonWithKeyToTheJsonObject` embeds a pre-serialized fragment verbatim; an empty fragment writes nothing.
+- Closing a container of the wrong kind `assert`s: close what you opened.
+
+## The reader: strict, like `serde_json`
+
+Reading is strict: **no comments, no trailing commas, no content after the document**, valid UTF-8, honest control bytes, lone surrogates refused, numbers past the double range refused. The std parser is pinned to `JsonFlavor.JSON` at every entry — the stdlib default is JSONC (comments allowed), and this library neutralizes that.
+
+### The depth cap (the serde recursion law)
+
+```c3
+const sz JSON_MAXIMUM_NESTING_DEPTH = 127; // serde_json 1.0.151: depth 127 parses, 128 fails
+```
+
+Every entry that turns bytes into a document runs a structural nesting pre-scan (string literals and escapes skipped) and faults past 127 — the serde_json "recursion limit exceeded" arm. The std parser's own ceiling (64) is pinned to 128 per parse so it sits under, not over, the law; the pre-scan stays the enforcing gate.
+
+### Bounds and faults
+
+- **Depth** — capped on every parse entry (see above).
+- **Width** — the depth cap bounds the tree shape, not scalar bytes; `getTheTextWithinWidthFromTheJson` trims, refuses blank, and cuts at a caller-defined **character** width on a UTF-8 boundary (multi-byte characters never split).
+- **Faults** — `JSON_BODY_REFUSED` (parse entries), `JSON_FIELD_NOT_FOUND` (getters: absent, null, wrong kind, blank), `JSON_RENDER_REFUSED` (a document that would not survive the writer's 32-level render stack faithfully — fail-closed, never a shallow render). Every fault folds into the caller's `?? default` / `@catch` arm.
+
+### Other reader laws
+
+- The document tree is built on the caller's pool (`tmem` under the enclosing `@pool`) — everything dies with the scope in one bulk release, nothing is ever freed by hand.
+- Duplicate keys resolve **last-win** (std DOM overwrite); a caller needing a refusal owns it above this module.
+- A whole number past int64 refuses the **whole body** at parse — fail-closed earlier than folding to not-found.
+- An embedded `\u0000` travels **in place** (C3 fat-pointer strings): getters return the full text and renders re-escape the byte, so the round trip is exact.
+- Typed getters never coerce: a number is not a text, a text holding digits is not a number, `1.5` is not a whole number — every mismatch is `JSON_FIELD_NOT_FOUND`, never rounded or parsed out of text.
+
+## Doors
+
+**Writer** (`src/json_writer.c3`): `createTheJsonWriter`, `getTheJsonText`, `startTheJsonObject[WithKey]`, `endTheJsonObject`, `startTheJsonArray[WithKey]`, `endTheJsonArray`, `writeTheFieldNameToTheJsonObject`, `writeTextToTheJsonObject`, `writeTextIfPresentToTheJsonObject`, `writeTheTextOrNullToTheJsonObject`, `writeNumberToTheJsonObject`, `writeTheNumberOrNullToTheJsonObject`, `writeBooleanToTheJsonObject`, `writeTheBooleanOrNullToTheJsonObject`, `writeNullToTheJsonObject`, `writeRawNumberToTheJsonObject`, `writeRawJsonWithKeyToTheJsonObject`, `writeNumbersToTheJsonArrayWithKey`, `formatTheRealNumberAsResponseText` (`%.17g`), `checkIfTheTextIsARawNumber`.
+
+**Reader** (`src/json_reader.c3`): `parseTheJsonDocument` (object root), `checkIfTheTextIsAJsonValue` (any root), typed getters — `getTheText/Number/Boolean/RealNumber/Array/ObjectFromTheJson` and the `...FromTheJsonObject` twins — `checkIfTheJsonHoldsTheKey`, array element doors (default-answer: out of range / wrong kind reads as empty, zero, false), `getTheTextWithinWidthFromTheJson[Object]`, raw/render doors — `getTheRawJsonTextFromTheJson[Object]` (document order), `getTheSortedCompactJsonText` (bytewise-sorted keys, the serde `Value` BTreeMap order), `getTheRawJsonTextWithoutKeysFromTheJsonObject` (redaction), shared empty views and count doors.
+
+## Usage
+
+```c3
+import json_c3;
+
+// Write
+@pool()
+{
+    JsonWriter writer = json_c3::createTheJsonWriter();
+    writer.startTheJsonObject();
+    writer.writeTextToTheJsonObject("name", "Ana");
+    writer.writeRawNumberToTheJsonObject("price", "1000.0");
+    writer.startTheJsonArrayWithKey("tags");
+    writer.writeTextToTheJsonObject("", "alpha");
+    writer.endTheJsonArray();
+    writer.endTheJsonObject();
+    String json = writer.getTheJsonText(); // {"name":"Ana","price":1000.0,"tags":["alpha"]}
+};
+
+// Read (strict, depth-capped)
+@pool()
+{
+    json_c3::Object*? doc = json_c3::parseTheJsonDocument(body);
+    if (@catch(doc)) { /* invalid body */ }
+    String? name = json_c3::getTheTextFromTheJson(doc!!, "name") ?? "";
+};
+```
+
+## Build and test
+
+Requires `c3c` 0.8.x (compiled and tested with 0.8.6).
+
+```sh
+c3c build            # build/json_c3.c3l (source-lib)
+c3c build json_c3_static   # build/json_c3_static.a (static-lib)
+c3c test             # 46 tests
+```
+
+To depend on it from another project, copy `build/json_c3.c3l` into the consuming project's `lib/` and add `"json_c3"` to its `dependencies`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
