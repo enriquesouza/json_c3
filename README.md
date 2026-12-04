@@ -1,6 +1,6 @@
 # json_c3
 
-A byte-exact JSON writer and a strict JSON reader for [C3](https://c3-lang.org) — pure stdlib, no C libraries, no dependencies.
+A byte-exact JSON writer, a strict JSON reader, and reflection marshal/unmarshal for [C3](https://c3-lang.org) — pure stdlib, no C libraries, no dependencies.
 
 Ported from a production C/C3 API codebase where the wire contract with `serde_json` (Rust) was frozen byte for byte; the suites pin every law below.
 
@@ -72,11 +72,45 @@ Every entry that turns bytes into a document runs a structural nesting pre-scan 
 - An embedded `\u0000` travels **in place** (C3 fat-pointer strings): getters return the full text and renders re-escape the byte, so the round trip is exact.
 - Typed getters never coerce: a number is not a text, a text holding digits is not a number, `1.5` is not a whole number — every mismatch is `JSON_FIELD_NOT_FOUND`, never rounded or parsed out of text.
 
+## The reflection layer: the declaration IS the wire contract
+
+`tudo via reflection` — a dto never writes a hand-rolled render door. `json_reflect.c3` walks `$Dto::members` **in declaration order**, and the declaration order IS the wire order; the frozen-key law reduces to "spell the struct". The consumer lens is one line:
+
+```c3
+String wireText = json_c3::marshal{ListingDto}(&listing);   // bytes through the writer doors
+ListingDto?  back     = json_c3::unmarshal{ListingDto}(wireText); // bind by the same declarations
+```
+
+### The tag set (compile-time, on member declarations)
+
+| tag | attrmacro | law |
+|---|---|---|
+| `@tag("json_name", "wire_key")` | `@JsonName("wire_key")` | the emitted and expected key is the tag text — one key answer serves both directions, so the rename cannot drift |
+| `@tag("json_skip", true)` | `@JsonSkip` | the member is skipped **entirely**: never emitted, never read, never faults |
+
+### Marshal laws
+
+- Members render **in declaration order** through the writer doors — strings ride the serde-exact escape table, doubles answer the `%.17g` DOUBLE TEXT LAW door (non-finite → `null`), the comma law holds. The marshal is a walker, not a formatter: it spells no JSON of its own.
+- A null `T*` member writes the explicit `"key":null`; a filled one writes the value behind it.
+- Zero, `false`, and the empty slice are **values** (`[]`), never absence.
+- A nested dto struct recurses; a slice renders `[...]`.
+- The supported member set: `String`, whole numbers, `double`/`float`, `bool`, nested dto structs, slices of any of them, and `T*` of any of them. Anything else (an enum, a std container, a fixed array) is a **compile-time error**, never garbage bytes.
+
+### Unmarshal laws
+
+- Parses through the strict reader (`parseTheJsonDocument`: object root, the 127-level depth law) and binds members by wire key — `@json_name` honored both directions.
+- A `T*` member **stays null** when the key is absent or explicit `null` (the serde `Option`); a present value allocates its pointee on the caller's pool.
+- A member with no nil spelling that the payload omits **keeps its value** (a fresh dto reads zero). Unknown payload keys are ignored.
+- A type mismatch faults `JSON_FIELD_NOT_FOUND` (the reader's wrong-kind fault): a text is not a number, null is not a value member, a negative whole number is not an unsigned member. A float member accepts a whole-number payload (prices carry whole numbers). Malformed or non-object bodies fault `JSON_BODY_REFUSED`.
+- The dto's strings, slices and pointees live on the caller's pool — call both doors inside an `@pool`, exactly like the reader and writer.
+
 ## Doors
 
 **Writer** (`src/json_writer.c3`): `createTheJsonWriter`, `getTheJsonText`, `startTheJsonObject[WithKey]`, `endTheJsonObject`, `startTheJsonArray[WithKey]`, `endTheJsonArray`, `writeTheFieldNameToTheJsonObject`, `writeTextToTheJsonObject`, `writeTextIfPresentToTheJsonObject`, `writeTheTextOrNullToTheJsonObject`, `writeNumberToTheJsonObject`, `writeTheNumberOrNullToTheJsonObject`, `writeBooleanToTheJsonObject`, `writeTheBooleanOrNullToTheJsonObject`, `writeNullToTheJsonObject`, `writeRawNumberToTheJsonObject`, `writeRawJsonWithKeyToTheJsonObject`, `writeNumbersToTheJsonArrayWithKey`, `formatTheRealNumberAsResponseText` (`%.17g`), `checkIfTheTextIsARawNumber`.
 
 **Reader** (`src/json_reader.c3`): `parseTheJsonDocument` (object root), `checkIfTheTextIsAJsonValue` (any root), typed getters — `getTheText/Number/Boolean/RealNumber/Array/ObjectFromTheJson` and the `...FromTheJsonObject` twins — `checkIfTheJsonHoldsTheKey`, array element doors (default-answer: out of range / wrong kind reads as empty, zero, false), `getTheTextWithinWidthFromTheJson[Object]`, raw/render doors — `getTheRawJsonTextFromTheJson[Object]` (document order), `getTheSortedCompactJsonText` (bytewise-sorted keys, the serde `Value` BTreeMap order), `getTheRawJsonTextWithoutKeysFromTheJsonObject` (redaction), shared empty views and count doors.
+
+**Reflection** (`src/json_reflect.c3`): `marshal{Dto}(&dto)` — the compact frozen wire bytes, declaration order; `unmarshal{Dto}(payload)` — binds by the same declarations; the `@JsonName` / `@JsonSkip` attrmacro spellings (raw `@tag(...)` equally honored).
 
 ## Usage
 
@@ -104,6 +138,24 @@ import json_c3;
     if (@catch(doc)) { /* invalid body */ }
     String? name = json_c3::getTheTextFromTheJson(doc!!, "name") ?? "";
 };
+
+// Reflect a dto — the declaration IS the contract, one line each way
+struct ListingDto
+{
+    String titleText;
+    int roomCount;
+    String* noteText;                              // null -> "noteText":null
+    String internalNotes @tag("json_skip", true);  // never on the wire
+    String contractId @JsonName("contract_id");    // renamed on the wire
+}
+
+@pool()
+{
+    ListingDto listing = { .titleText = "Casa Azul", .roomCount = 3, .noteText = null, .internalNotes = "x", .contractId = "CT-12" };
+    String wireText = json_c3::marshal{ListingDto}(&listing);
+    // {"titleText":"Casa Azul","roomCount":3,"noteText":null,"contract_id":"CT-12"}
+    ListingDto? back = json_c3::unmarshal{ListingDto}(wireText);
+};
 ```
 
 ## Build and test
@@ -113,7 +165,7 @@ Requires `c3c` 0.8.x (compiled and tested with 0.8.6).
 ```sh
 c3c build            # build/json_c3.c3l (source-lib)
 c3c build json_c3_static   # build/json_c3_static.a (static-lib)
-c3c test             # 46 tests
+c3c test             # 60 tests
 ```
 
 To depend on it from another project, copy `build/json_c3.c3l` into the consuming project's `lib/` and add `"json_c3"` to its `dependencies`.
