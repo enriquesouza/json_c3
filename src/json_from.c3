@@ -1,0 +1,566 @@
+module json_c3;
+
+import std::collections;
+import std::collections::object;
+import std::collections::list;
+import std::encoding::json;
+import std::sort;
+import std::time;
+import std::time::datetime;
+
+excuse {
+    JSON_BODY_REFUSED,
+    JSON_FIELD_NOT_FOUND,
+}
+
+const sz JSON_MAXIMUM_NESTING_DEPTH = 127;
+
+macro Value? fromJson(String jsonText) <Value>
+{
+    Object*? document = parseDocument(jsonText);
+    if (@catch(document))
+    {
+        return JSON_BODY_REFUSED~;
+    }
+    Value boundValue;
+    $if Value::kind == TypeKind.STRUCT && !Value::is_generic(List) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object:
+        if (!(document!!).is_map())
+        {
+            return JSON_BODY_REFUSED~;
+        }
+    $endif
+    bindTheJsonValue{Value}(document!!, &boundValue)!;
+    return boundValue;
+}
+
+fn Object*? parseDocument(String jsonText)
+{
+    if (jsonText.len == 0 || !staysWithinTheNestingLaw(jsonText))
+    {
+        return JSON_BODY_REFUSED~;
+    }
+    json::max_depth = (int)(JSON_MAXIMUM_NESTING_DEPTH + 1);
+    Object*? document = json::parse(tmem, jsonText, JsonFlavor.JSON);
+    if (@catch(document))
+    {
+        return JSON_BODY_REFUSED~;
+    }
+    return document;
+}
+
+fn bool checkIfTheTextIsAJsonValue(String jsonText)
+{
+    return @ok(parseDocument(jsonText));
+}
+
+fn String? canonicalize(String jsonText)
+{
+    Object*? document = parseDocument(jsonText);
+    if (@catch(document))
+    {
+        return JSON_BODY_REFUSED~;
+    }
+    DString out = dstring::temp();
+    writeTheDocumentValue(&out, document!!, true);
+    return out.str_view();
+}
+
+fn Object* withoutKeys(Object* document, String[] removedKeyTexts)
+{
+    Object* redactedDocument = object::new_obj(tmem);
+    document.@each_entry(; String keyText, Object* memberValue)
+    {
+        bool removeTheMemberFlag = false;
+        foreach (removedKeyText : removedKeyTexts)
+        {
+            if (removedKeyText == keyText)
+            {
+                removeTheMemberFlag = true;
+            }
+        }
+        if (!removeTheMemberFlag)
+        {
+            redactedDocument.set(keyText, memberValue);
+        }
+    };
+    return redactedDocument;
+}
+
+fn int compareTheTextsBytewise(String firstText, String secondText)
+{
+    return firstText.compare_to(secondText);
+}
+
+fn bool staysWithinTheNestingLaw(String text)
+{
+    sz nestingDepth = 0;
+    bool insideStringFlag = false;
+    bool nextByteIsEscapedFlag = false;
+    foreach (singleByte : text)
+    {
+        if (insideStringFlag)
+        {
+            if (nextByteIsEscapedFlag)
+            {
+                nextByteIsEscapedFlag = false;
+            }
+            else if (singleByte == '\\')
+            {
+                nextByteIsEscapedFlag = true;
+            }
+            else if (singleByte == '"')
+            {
+                insideStringFlag = false;
+            }
+            continue;
+        }
+        if (singleByte == '"')
+        {
+            insideStringFlag = true;
+        }
+        else if (singleByte == '[' || singleByte == '{')
+        {
+            nestingDepth += 1;
+            if (nestingDepth > JSON_MAXIMUM_NESTING_DEPTH)
+            {
+                return false;
+            }
+        }
+        else if (singleByte == ']' || singleByte == '}')
+        {
+            if (nestingDepth == 0)
+            {
+                return false;
+            }
+            nestingDepth -= 1;
+        }
+    }
+    return true;
+}
+
+fn void writeTheDocumentValue(DString* out, Object* node, bool sortKeysFlag)
+{
+    if (node.type == void*::typeid)
+    {
+        out.append("null");
+        return;
+    }
+    if (node.is_string())
+    {
+        appendTheJsonString(out, node.s);
+        return;
+    }
+    if (node.is_bool())
+    {
+        out.append(node.b ? "true" : "false");
+        return;
+    }
+    if (node.is_float())
+    {
+        out.append(theRealNumberWireText(node.f));
+        return;
+    }
+    if (node.is_int())
+    {
+        out.appendf("%d", node.i);
+        return;
+    }
+    if (node.is_array())
+    {
+        out.append("[");
+        sz elementCount = node.get_len();
+        for (sz elementIndex = 0; elementIndex < elementCount; elementIndex += 1)
+        {
+            if (elementIndex > 0)
+            {
+                out.append(",");
+            }
+            writeTheDocumentValue(out, node.get_at(elementIndex), sortKeysFlag);
+        }
+        out.append("]");
+        return;
+    }
+    out.append("{");
+    if (sortKeysFlag)
+    {
+        List{String} keyTexts = { .allocator = tmem };
+        node.@each_entry(; String keyText, Object* memberValue)
+        {
+            keyTexts.push(keyText);
+        };
+        sort::insertionsort(keyTexts.array_view(), &compareTheTextsBytewise);
+        foreach (keyIndex, keyText : keyTexts.array_view())
+        {
+            if (keyIndex > 0)
+            {
+                out.append(",");
+            }
+            appendTheJsonString(out, keyText);
+            out.append(":");
+            writeTheDocumentValue(out, node.get(keyText)!!, sortKeysFlag);
+        }
+    }
+    else
+    {
+        bool firstEntryFlag = true;
+        node.@each_entry(; String keyText, Object* memberValue)
+        {
+            if (!firstEntryFlag)
+            {
+                out.append(",");
+            }
+            firstEntryFlag = false;
+            appendTheJsonString(out, keyText);
+            out.append(":");
+            writeTheDocumentValue(out, memberValue, sortKeysFlag);
+        };
+    }
+    out.append("}");
+}
+
+macro void? @bindTheJsonMembers($Type, Object* node, #slot)
+{
+    $foreach $field : $Type::members:
+    {
+        $if !$field.has_tag("json_skip"):
+            Object*? foundValue = node.get(@theWireKeyOfTheMember($field));
+            if (!@catch(foundValue))
+            {
+                $if $field.has_tag("json_raw"):
+                    if (!foundValue!!.is_null())
+                    {
+                        Object* rawNode = foundValue!!;
+                        String* rawTextSlot = alloc::new(tmem, String);
+                        *rawTextSlot = toJson{Object*}(&rawNode);
+                        String** rawSlot = &#slot.$field;
+                        *rawSlot = rawTextSlot;
+                    }
+                $else
+                    bindTheJsonValue{$field.type}(foundValue!!, &#slot.$field)!;
+                $endif
+            }
+        $endif
+    }
+    $endforeach
+}
+
+fn void? bindTheJsonValue(Object* node, Slot* slot) <Slot>
+{
+    $switch Slot::kind:
+        $case CONSTDEF:
+        $case TYPEDEF:
+            $if Slot == String:
+                if (!node.is_string())
+                {
+                    return JSON_FIELD_NOT_FOUND~;
+                }
+                *slot = node.s;
+            $else
+                var $Inner = Slot::inner;
+                bindTheJsonValue{$Inner}(node, ($Inner*)slot)!;
+            $endif
+        $case SIGNED_INT:
+            if (!node.is_int())
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            *slot = (Slot)node.i;
+        $case UNSIGNED_INT:
+            if (!node.is_int() || node.i < 0)
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            *slot = (Slot)node.i;
+        $case FLOAT:
+            if (!node.is_float() && !node.is_int())
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            *slot = (Slot)(node.is_float() ? node.f : (double)(long)node.i);
+        $case BOOL:
+            if (!node.is_bool())
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            *slot = node.b;
+        $case STRUCT:
+            $if Slot::is_generic(List):
+                bindTheJsonValueList{Slot}(node, slot)!;
+            $else
+                bindTheJsonValueStructure{Slot}(node, slot)!;
+            $endif
+            return;
+        $case POINTER:
+            if (node.is_null())
+            {
+                return;
+            }
+            $if Slot::inner == Object:
+                *slot = node;
+            $else
+                bindTheJsonPointer{Slot}(node, slot)!;
+            $endif
+        $case SLICE:
+        $case ARRAY:
+            if (!node.is_array())
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            var $Element = Slot::inner;
+            sz elementCount = node.get_len();
+            $if Slot::kind == TypeKind.SLICE:
+                *slot = alloc::new_array(tmem, $Element, elementCount);
+            $endif
+            for (sz elementIndex = 0; elementIndex < elementCount; elementIndex += 1)
+            {
+                bindTheJsonValue{$Element}(node.get_at(elementIndex), &(*slot)[elementIndex])!;
+            }
+        $default:
+            $error "json_c3::fromJson: the member type is not bindable";
+    $endswitch
+}
+
+fn void? bindTheJsonValueList(Object* node, Slot* slot) <Slot>
+{
+    $if Slot::is_generic(List):
+        if (!node.is_array())
+        {
+            return JSON_FIELD_NOT_FOUND~;
+        }
+        var $Element = Slot::generic_args[0];
+        slot.tinit();
+        sz elementCount = node.get_len();
+        for (sz elementIndex = 0; elementIndex < elementCount; elementIndex += 1)
+        {
+            $Element* elementSlot = alloc::new(tmem, $Element);
+            bindTheJsonValue{$Element}(node.get_at(elementIndex), elementSlot)!;
+            slot.push(*elementSlot);
+        }
+    $endif
+}
+
+fn void? bindTheJsonValueStructure(Object* node, Slot* slot) <Slot>
+{
+    $if Slot::kind == TypeKind.STRUCT && !Slot::is_generic(List):
+        $if Slot::is_generic(HashMap):
+            bindTheJsonValueMap{Slot}(node, slot)!;
+        $else
+            $if Slot::is_generic(SortedMap):
+                bindTheJsonValueMap{Slot}(node, slot)!;
+            $else
+                $if Slot == DateTime:
+                    if (!node.is_string())
+                    {
+                        return JSON_FIELD_NOT_FOUND~;
+                    }
+                    *slot = readTheDateTimeFromTheStampText(node.s)!;
+                $else
+                    $if Slot == TzDateTime:
+                        if (!node.is_string())
+                        {
+                            return JSON_FIELD_NOT_FOUND~;
+                        }
+                        *slot = readTheTzDateTimeFromTheStampText(node.s)!;
+                    $else
+                        if (!node.is_map())
+                        {
+                            return JSON_FIELD_NOT_FOUND~;
+                        }
+                        @bindTheJsonMembers(Slot, node, slot)!;
+                    $endif
+                $endif
+            $endif
+        $endif
+    $endif
+}
+
+fn void? bindTheJsonValueMap(Object* node, Slot* slot) <Slot>
+{
+    $if Slot::is_generic(HashMap) || Slot::is_generic(SortedMap):
+        var $Key = Slot::generic_args[0];
+        $if $Key != String:
+            $error "json_c3::fromJson: a dynamic object needs text keys";
+        $endif
+        if (!node.is_map())
+        {
+            return JSON_FIELD_NOT_FOUND~;
+        }
+        var $Mapped = Slot::generic_args[1];
+        slot.tinit();
+        node.@each_entry(; String keyText, Object* mappedValue)
+        {
+            $if Slot::is_generic(HashMap):
+                $Mapped* mappedSlot = slot.get_or_create_ref(keyText);
+                bindTheJsonValue{$Mapped}(mappedValue, mappedSlot)!;
+            $else
+                $Mapped mappedValueBound;
+                bindTheJsonValue{$Mapped}(mappedValue, &mappedValueBound)!;
+                slot.set(keyText, mappedValueBound);
+            $endif
+        };
+    $endif
+}
+
+fn void? bindTheJsonPointer(Object* node, Slot* slot) <Slot>
+{
+    $if Slot::kind == TypeKind.POINTER:
+        $if !(Slot::inner == Object):
+            var $Pointee = Slot::inner;
+            $Pointee* pointeeSlot = alloc::new(tmem, $Pointee);
+            bindTheJsonValue{$Pointee}(node, pointeeSlot)!;
+            *slot = pointeeSlot;
+        $endif
+    $endif
+}
+
+fn long readTheStampDigitsAtTheCursorIndex(String text, sz* cursorIndexPointer)
+{
+    long wholeNumber = 0;
+    while (*cursorIndexPointer < text.len && text[*cursorIndexPointer].is_digit())
+    {
+        wholeNumber = wholeNumber * 10 + (long)(text[*cursorIndexPointer] - '0');
+        *cursorIndexPointer += 1;
+    }
+    return wholeNumber;
+}
+
+fn bool readTheStampFieldAndSeparator(String stampText, sz* cursorIndexPointer, char fieldSeparatorByte, long* outFieldValue)
+{
+    *outFieldValue = readTheStampDigitsAtTheCursorIndex(stampText, cursorIndexPointer);
+    if (*cursorIndexPointer >= stampText.len || stampText[*cursorIndexPointer] != fieldSeparatorByte)
+    {
+        return false;
+    }
+    *cursorIndexPointer += 1;
+    return true;
+}
+
+fn long countTheDaysSinceTheUnixEpoch(long yearValue, long monthValue, long dayValue)
+{
+    long shiftedYear = yearValue - (monthValue <= 2 ? 1 : 0);
+    long fourHundredYearBlockCount = (shiftedYear >= 0 ? shiftedYear : shiftedYear - 399) / 400;
+    long yearInsideTheBlock = shiftedYear - fourHundredYearBlockCount * 400;
+    long dayOfTheYear = (153 * (monthValue + (monthValue > 2 ? -3 : 9)) + 2) / 5 + dayValue - 1;
+    long dayInsideTheBlock = yearInsideTheBlock * 365 + yearInsideTheBlock / 4 - yearInsideTheBlock / 100 + dayOfTheYear;
+    return fourHundredYearBlockCount * 146097 + dayInsideTheBlock - 719468;
+}
+
+fn bool parseTheStampTextAsTime(String stampText, Time* outTimeValue)
+{
+    if (stampText.len == 0 || outTimeValue == null)
+    {
+        return false;
+    }
+    sz cursorIndex = 0;
+    long yearValue = 0;
+    if (!readTheStampFieldAndSeparator(stampText, &cursorIndex, '-', &yearValue))
+    {
+        return false;
+    }
+    long monthValue = 0;
+    if (!readTheStampFieldAndSeparator(stampText, &cursorIndex, '-', &monthValue))
+    {
+        return false;
+    }
+    long dayValue = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+    long hourValue = 0;
+    long minuteValue = 0;
+    long secondValue = 0;
+    if (cursorIndex < stampText.len && (stampText[cursorIndex] == 'T' || stampText[cursorIndex] == ' '))
+    {
+        cursorIndex += 1;
+        hourValue = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+        if (cursorIndex >= stampText.len || stampText[cursorIndex] != ':')
+        {
+            return false;
+        }
+        cursorIndex += 1;
+        minuteValue = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+        if (cursorIndex < stampText.len && stampText[cursorIndex] == ':')
+        {
+            cursorIndex += 1;
+            secondValue = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+        }
+    }
+    long fractionMicroseconds = 0;
+    if (cursorIndex < stampText.len && stampText[cursorIndex] == '.')
+    {
+        int fractionDigitCount = 0;
+        cursorIndex += 1;
+        while (cursorIndex < stampText.len && stampText[cursorIndex].is_digit())
+        {
+            if (fractionDigitCount < 6)
+            {
+                fractionMicroseconds = fractionMicroseconds * 10 + (long)(stampText[cursorIndex] - '0');
+                fractionDigitCount += 1;
+            }
+            cursorIndex += 1;
+        }
+        while (fractionDigitCount < 6)
+        {
+            fractionMicroseconds = fractionMicroseconds * 10;
+            fractionDigitCount += 1;
+        }
+    }
+    long offsetSeconds = 0;
+    if (cursorIndex < stampText.len && stampText[cursorIndex] == 'Z')
+    {
+        cursorIndex += 1;
+    }
+    else if (cursorIndex < stampText.len && (stampText[cursorIndex] == '+' || stampText[cursorIndex] == '-'))
+    {
+        bool isNegativeOffsetFlag = stampText[cursorIndex] == '-';
+        cursorIndex += 1;
+        long offsetHours = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+        long offsetMinutes = 0;
+        if (cursorIndex < stampText.len && stampText[cursorIndex] == ':')
+        {
+            cursorIndex += 1;
+        }
+        if (cursorIndex < stampText.len && stampText[cursorIndex].is_digit())
+        {
+            offsetMinutes = readTheStampDigitsAtTheCursorIndex(stampText, &cursorIndex);
+        }
+        offsetSeconds = offsetHours * 3600 + offsetMinutes * 60;
+        if (isNegativeOffsetFlag)
+        {
+            offsetSeconds = -offsetSeconds;
+        }
+    }
+    if (cursorIndex != stampText.len)
+    {
+        return false;
+    }
+    if (monthValue < 1 || monthValue > 12 || dayValue < 1 || dayValue > 31)
+    {
+        return false;
+    }
+    if (hourValue > 23 || minuteValue > 59 || secondValue > 60)
+    {
+        return false;
+    }
+    long dayCount = countTheDaysSinceTheUnixEpoch(yearValue, monthValue, dayValue);
+    long unixSeconds = dayCount * 86400 + hourValue * 3600 + minuteValue * 60 + secondValue - offsetSeconds;
+    *outTimeValue = (Time)(unixSeconds * (long)time::SEC + fractionMicroseconds);
+    return true;
+}
+
+fn DateTime? readTheDateTimeFromTheStampText(String stampText)
+{
+    Time parsedTime;
+    if (!parseTheStampTextAsTime(stampText, &parsedTime))
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    return datetime::from_time(parsedTime);
+}
+
+fn TzDateTime? readTheTzDateTimeFromTheStampText(String stampText)
+{
+    Time parsedTime;
+    if (!parseTheStampTextAsTime(stampText, &parsedTime))
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    return datetime::from_time_tz(parsedTime, 0);
+}
