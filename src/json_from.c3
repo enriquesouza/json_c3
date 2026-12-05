@@ -315,6 +315,54 @@ fn void? bindTheJsonValue(Object* node, Slot* slot) <Slot>
                 bindTheJsonValueStructure{Slot}(node, slot)!;
             $endif
             return;
+        $case ANY:
+            if (node.is_int())
+            {
+                double* numberSlot = alloc::new(tmem, double);
+                *numberSlot = (double)node.i;
+                *slot = numberSlot;
+                return;
+            }
+            if (node.is_float())
+            {
+                double* numberSlot = alloc::new(tmem, double);
+                *numberSlot = node.f;
+                *slot = numberSlot;
+                return;
+            }
+            if (node.is_string())
+            {
+                String* textSlot = alloc::new(tmem, String);
+                *textSlot = node.s;
+                *slot = textSlot;
+                return;
+            }
+            if (node.is_bool())
+            {
+                bool* booleanSlot = alloc::new(tmem, bool);
+                *booleanSlot = node.b;
+                *slot = booleanSlot;
+                return;
+            }
+            if (node.is_array())
+            {
+                sz elementCount = node.get_len();
+                long[]* numbersSlot = alloc::new(tmem, long[]);
+                long[] numbers = alloc::new_array(tmem, long, elementCount);
+                for (sz elementIndex = 0; elementIndex < elementCount; elementIndex += 1)
+                {
+                    Object* element = node.get_at(elementIndex);
+                    if (!element.is_int())
+                    {
+                        return JSON_FIELD_NOT_FOUND~;
+                    }
+                    numbers[elementIndex] = (long)element.i;
+                }
+                *numbersSlot = numbers;
+                *slot = numbersSlot;
+                return;
+            }
+            return JSON_FIELD_NOT_FOUND~;
         $case POINTER:
             if (node.is_null())
             {

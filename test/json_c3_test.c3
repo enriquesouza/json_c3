@@ -577,3 +577,34 @@ fn void test_custom_codec_renders_and_binds_a_tuple() @test
         assert(@ok(back) && back!!.window.open.minutes == 480 && back!!.window.close.minutes == 1260, "a pair codec decodes the array to typed minutes");
     };
 }
+
+
+struct TestAnyDto
+{
+    long* count;
+    any* coordinate;
+    any* listingIds;
+    String* label;
+}
+
+fn void test_any_binds_and_renders_the_native_scalar_or_list() @test
+{
+    @pool()
+    {
+        TestAnyDto? body = fromJson{TestAnyDto}("{\"count\":3,\"coordinate\":-23.5,\"listingIds\":[7,9],\"label\":\"near\"}");
+        assert(@ok(body), "the any members bind");
+        TestAnyDto dto = body!!;
+        double numberSample = 0.0;
+        String textSample = "";
+        assert(dto.count != null && *dto.count == 3, "the plain long binds");
+        assert(dto.coordinate != null && dto.coordinate.type == @typeid(numberSample), "the number any holds a double");
+        assert(dto.coordinate != null && *(double*)dto.coordinate.ptr == -23.5, "the number any carries its value");
+        assert(dto.label != null && *dto.label == "near", "the plain text binds beside the anys");
+        assert(dto.listingIds != null, "the integer array any binds");
+        long[]* ids = (long[]*)dto.listingIds.ptr;
+        assert(ids.len == 2 && (*ids)[1] == 9, "the integer array any carries the list");
+        TestAnyDto? textBody = fromJson{TestAnyDto}("{\"coordinate\":\"-23,5\"}");
+        assert(@ok(textBody) && textBody!!.coordinate != null && textBody!!.coordinate.type == @typeid(textSample), "a text coordinate any holds the text");
+        assert(toJson{TestAnyDto}(&dto) == "{\"count\":3,\"coordinate\":-23.5,\"listingIds\":[7,9],\"label\":\"near\"}", "the anys render their held native value");
+    };
+}

@@ -149,6 +149,47 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
                     $endif
                 $endif
             $endif
+        $case ANY:
+            if (value.ptr == null)
+            {
+                out.append("null");
+                return;
+            }
+            double anyNumberSample = 0.0;
+            String anyTextSample = "";
+            bool anyBooleanSample = false;
+            long[] anyListSample = {};
+            if (value.type == @typeid(anyNumberSample))
+            {
+                out.append(theRealNumberWireText(*(double*)value.ptr));
+                return;
+            }
+            if (value.type == @typeid(anyTextSample))
+            {
+                appendTheJsonString(out, *(String*)value.ptr);
+                return;
+            }
+            if (value.type == @typeid(anyBooleanSample))
+            {
+                out.append(*(bool*)value.ptr ? "true" : "false");
+                return;
+            }
+            if (value.type == @typeid(anyListSample))
+            {
+                long[]* anyNumbers = (long[]*)value.ptr;
+                out.append("[");
+                foreach (anyNumberIndex, anyNumberValue : *anyNumbers)
+                {
+                    if (anyNumberIndex > 0)
+                    {
+                        out.append(",");
+                    }
+                    out.appendf("%d", anyNumberValue);
+                }
+                out.append("]");
+                return;
+            }
+            out.append("null");
         $case POINTER:
             if (value == null)
             {
