@@ -38,7 +38,7 @@ macro Value? fromJson(String jsonText) <Value>
         return JSON_BODY_REFUSED~;
     }
     Value boundValue;
-    $if Value::kind == TypeKind.STRUCT && !Value::is_generic(List) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object:
+    $if Value::kind == TypeKind.STRUCT && !Value::is_generic(List) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object && !has_json_decode(Value):
         if (!(document!!).is_map())
         {
             return JSON_BODY_REFUSED~;
