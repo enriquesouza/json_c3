@@ -513,9 +513,9 @@ fn void? TestMinute.decode(&self, Object* node)
     self.minutes = hour!! * 60 + minute!!;
 }
 
-fn String TestMinute.encode(&self)
+fn Object* TestMinute.encode(&self)
 {
-    return string::tformat("%02d:%02d", self.minutes / 60, self.minutes % 60);
+    return object::new_string(tmem, string::tformat("%02d:%02d", self.minutes / 60, self.minutes % 60));
 }
 
 struct TestClockDto
@@ -534,5 +534,46 @@ fn void test_custom_codec_binds_and_renders_a_typed_value() @test
         assert(@ok(back) && back!!.open.minutes == 480, "codec decodes clock text to typed minutes");
         TestClockDto? bad = fromJson{TestClockDto}("{\"open\":\"nope\"}");
         assert(@catch(bad), "a malformed clock faults");
+    };
+}
+
+struct TestPair
+{
+    TestMinute open;
+    TestMinute close;
+}
+
+fn void? TestPair.decode(&self, Object* node)
+{
+    if (!node.is_array() || node.get_len() != 2)
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    self.open.decode(node.get_at(0))!;
+    self.close.decode(node.get_at(1))!;
+}
+
+fn Object* TestPair.encode(&self)
+{
+    Object* pairArray = object::new_array(tmem);
+    pairArray.push(self.open.encode());
+    pairArray.push(self.close.encode());
+    return pairArray;
+}
+
+struct TestPairDto
+{
+    TestPair window;
+}
+
+fn void test_custom_codec_renders_and_binds_a_tuple() @test
+{
+    @pool()
+    {
+        TestPairDto dto = { .window = { .open = { .minutes = 480 }, .close = { .minutes = 1260 } } };
+        String json = toJson{TestPairDto}(&dto);
+        assert(json == "{\"window\":[\"08:00\",\"21:00\"]}", "a pair codec renders as an array of clock texts, got %s", json);
+        TestPairDto? back = fromJson{TestPairDto}("{\"window\":[\"08:00\",\"21:00\"]}");
+        assert(@ok(back) && back!!.window.open.minutes == 480 && back!!.window.close.minutes == 1260, "a pair codec decodes the array to typed minutes");
     };
 }

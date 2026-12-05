@@ -93,7 +93,8 @@ macro bool has_json_encode($Ty) @const
 fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Value>
 {
     $if has_json_encode(Value):
-        appendTheJsonString(out, value.encode());
+        Object* encoded = value.encode();
+        writeTheDocumentValue(out, encoded, false);
         return;
     $endif
     $switch Value::kind:
