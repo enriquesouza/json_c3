@@ -486,3 +486,53 @@ fn void test_enum_binds_and_renders_by_wire_name() @test
         assert(@catch(wrongType), "a non-string enum value faults");
     };
 }
+
+struct TestMinute
+{
+    long minutes;
+}
+
+fn void? TestMinute.decode(&self, Object* node)
+{
+    if (!node.is_string())
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    String text = node.s;
+    sz? colon = text.index_of_char(':');
+    if (@catch(colon))
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    long? hour = text[:colon!!].to_long();
+    long? minute = text[colon!! + 1..].to_long();
+    if (@catch(hour) || @catch(minute))
+    {
+        return JSON_FIELD_NOT_FOUND~;
+    }
+    self.minutes = hour!! * 60 + minute!!;
+}
+
+fn String TestMinute.encode(&self)
+{
+    return string::tformat("%02d:%02d", self.minutes / 60, self.minutes % 60);
+}
+
+struct TestClockDto
+{
+    TestMinute open;
+}
+
+fn void test_custom_codec_binds_and_renders_a_typed_value() @test
+{
+    @pool()
+    {
+        TestClockDto dto = { .open = { .minutes = 480 } };
+        String json = toJson{TestClockDto}(&dto);
+        assert(json == "{\"open\":\"08:00\"}", "codec encodes typed minutes to clock text, got %s", json);
+        TestClockDto? back = fromJson{TestClockDto}("{\"open\":\"08:00\"}");
+        assert(@ok(back) && back!!.open.minutes == 480, "codec decodes clock text to typed minutes");
+        TestClockDto? bad = fromJson{TestClockDto}("{\"open\":\"nope\"}");
+        assert(@catch(bad), "a malformed clock faults");
+    };
+}

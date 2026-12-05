@@ -15,6 +15,21 @@ excuse {
 
 const sz JSON_MAXIMUM_NESTING_DEPTH = 127;
 
+// A type with a static `decode(Object*)` method binds from its JSON node through
+// that method — the native typed representation of a value the wire spells
+// another way (a clock "HH:MM" becomes typed minutes, never a String field).
+macro bool has_json_decode($Ty) @const
+{
+    $if $Ty::kind == TypeKind.STRUCT || $Ty::kind == TypeKind.TYPEDEF:
+        $foreach $method : $Ty::methods:
+            $if $method == "decode":
+                return true;
+            $endif
+        $endforeach
+    $endif
+    return false;
+}
+
 macro Value? fromJson(String jsonText) <Value>
 {
     Object*? document = parseDocument(jsonText);
@@ -246,6 +261,10 @@ macro void? @bindTheJsonMembers($Type, Object* node, #slot)
 
 fn void? bindTheJsonValue(Object* node, Slot* slot) <Slot>
 {
+    $if has_json_decode(Slot):
+        slot.decode(node)!;
+        return;
+    $endif
     $switch Slot::kind:
         $case CONSTDEF:
         $case TYPEDEF:

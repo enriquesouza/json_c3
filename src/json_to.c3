@@ -78,8 +78,24 @@ macro void @writeTheJsonMembers($Type, DString* out, #value)
     $endforeach
 }
 
+macro bool has_json_encode($Ty) @const
+{
+    $if $Ty::kind == TypeKind.STRUCT || $Ty::kind == TypeKind.TYPEDEF:
+        $foreach $method : $Ty::methods:
+            $if $method == "encode":
+                return true;
+            $endif
+        $endforeach
+    $endif
+    return false;
+}
+
 fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Value>
 {
+    $if has_json_encode(Value):
+        appendTheJsonString(out, value.encode());
+        return;
+    $endif
     $switch Value::kind:
         $case CONSTDEF:
         $case TYPEDEF:
