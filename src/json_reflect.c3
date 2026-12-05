@@ -84,6 +84,11 @@ attrmacro @JsonSkip = @tag("json_skip", true);
 // key disappears when the pointer is null and rides the walker when filled.
 attrmacro @JsonOmitNull = @tag("json_omit_null", true);
 
+// Embeds a pointer-to-text member as ALREADY-SERIALIZED JSON: String* result
+// @JsonRaw; the text rides the writer's raw door verbatim and a null pointer
+// spells the explicit "key":null.
+attrmacro @JsonRaw = @tag("json_raw", true);
+
 // Renders a DateTime/TzDateTime member in minute grain (YYYY-MM-DDTHH:MM)
 // instead of the full microsecond stamp: DateTime stampedAt @JsonDtFormat("minutes");
 attrmacro @JsonDtFormat(value) = @tag("json_dt_format", value);
@@ -142,19 +147,31 @@ macro void @writeTheDtoMembersToTheJsonWriter($Dto, JsonWriter* writer, #dtoValu
     {
         $if !$field.has_tag("json_skip"):
             var $FieldType = $field.type;
-            bool emitTheMemberFlag = true;
-            $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_omit_null"):
-                emitTheMemberFlag = #dtoValue.$field != null;
-            $endif
-            if (emitTheMemberFlag)
-            {
-                String wireKeyText = @theWireKeyOfTheJsonMember($field);
-                bool minuteGrainFlag = false;
-                $if $field.has_tag("json_dt_format"):
-                    minuteGrainFlag = $field.get_tag("json_dt_format") == "minutes";
+            $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_raw"):
+                String rawWireKeyText = @theWireKeyOfTheJsonMember($field);
+                if (#dtoValue.$field != null)
+                {
+                    writer.writeRawJsonWithKeyToTheJsonObject(rawWireKeyText, *#dtoValue.$field);
+                }
+                else
+                {
+                    writer.writeNullToTheJsonObject(rawWireKeyText);
+                }
+            $else
+                bool emitTheMemberFlag = true;
+                $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_omit_null"):
+                    emitTheMemberFlag = #dtoValue.$field != null;
                 $endif
-                writeTheDtoValueToTheJsonWriter{$field.type}(writer, wireKeyText, #dtoValue.$field, minuteGrainFlag);
-            }
+                if (emitTheMemberFlag)
+                {
+                    String wireKeyText = @theWireKeyOfTheJsonMember($field);
+                    bool minuteGrainFlag = false;
+                    $if $field.has_tag("json_dt_format"):
+                        minuteGrainFlag = $field.get_tag("json_dt_format") == "minutes";
+                    $endif
+                    writeTheDtoValueToTheJsonWriter{$field.type}(writer, wireKeyText, #dtoValue.$field, minuteGrainFlag);
+                }
+            $endif
         $endif
     }
     $endforeach

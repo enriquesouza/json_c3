@@ -76,7 +76,7 @@ fn sz formatTheStampIntoTheBuffer(DateTime stampValue, char[] destination, bool 
     writeTheStampFieldDigits(destination[5:2], stampValue.month.ordinal + 1);
     destination[7] = '-';
     writeTheStampFieldDigits(destination[8:2], stampValue.day);
-    destination[10] = 'T';
+    destination[10] = minuteGrainFlag ? ' ' : 'T';
     writeTheStampFieldDigits(destination[11:2], stampValue.hour);
     destination[13] = ':';
     writeTheStampFieldDigits(destination[14:2], stampValue.min);

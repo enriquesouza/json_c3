@@ -75,11 +75,11 @@ const long LEAP_STAMP_MICROSECONDS = 1709209845123456;
 // pointer, the skip absent, the minute grain spelled without the clock's
 // seconds, the rename spelled. Every marshal test below answers THIS text
 // or a deliberate variant of it.
-const String THE_STAMPED_WIRE_TEXT = "{\"nameText\":\"Reserva\",\"createdAtStamp\":\"1970-01-01T00:00:00.000000Z\",\"updatedAtStamp\":\"1970-01-01T00:00:00.999999Z\",\"deletedAtStamp\":null,\"minuteStamp\":\"2024-02-29T12:30\",\"renamed_stamp\":\"2024-02-29T12:30:45.123456Z\"}";
+const String THE_STAMPED_WIRE_TEXT = "{\"nameText\":\"Reserva\",\"createdAtStamp\":\"1970-01-01T00:00:00.000000Z\",\"updatedAtStamp\":\"1970-01-01T00:00:00.999999Z\",\"deletedAtStamp\":null,\"minuteStamp\":\"2024-02-29 12:30\",\"renamed_stamp\":\"2024-02-29T12:30:45.123456Z\"}";
 
 // The golden bytes of TheNestedStampedDto over the filled stamp dto, the
 // two-anchor history slice and the null TzDateTime pointer.
-const String THE_NESTED_STAMPED_WIRE_TEXT = "{\"stamped\":{\"nameText\":\"Reserva\",\"createdAtStamp\":\"1970-01-01T00:00:00.000000Z\",\"updatedAtStamp\":\"1970-01-01T00:00:00.999999Z\",\"deletedAtStamp\":null,\"minuteStamp\":\"2024-02-29T12:30\",\"renamed_stamp\":\"2024-02-29T12:30:45.123456Z\"},\"historyStamps\":[\"1970-01-01T00:00:00.000000Z\",\"1970-01-01T00:00:00.999999Z\"],\"windowStamp\":null}";
+const String THE_NESTED_STAMPED_WIRE_TEXT = "{\"stamped\":{\"nameText\":\"Reserva\",\"createdAtStamp\":\"1970-01-01T00:00:00.000000Z\",\"updatedAtStamp\":\"1970-01-01T00:00:00.999999Z\",\"deletedAtStamp\":null,\"minuteStamp\":\"2024-02-29 12:30\",\"renamed_stamp\":\"2024-02-29T12:30:45.123456Z\"},\"historyStamps\":[\"1970-01-01T00:00:00.000000Z\",\"1970-01-01T00:00:00.999999Z\"],\"windowStamp\":null}";
 
 // The stamped dto filled except the name: every stamp member zero, the
 // pointer null — the zero-dto lens the empty-payload tests read.
@@ -168,7 +168,7 @@ fn void pinsTheStampArmsRenderTheDeclarationGoldens() @test
         assert(marshal{TheNestedStampedDto}(&nested) == THE_NESTED_STAMPED_WIRE_TEXT, "the nested dto walks its stamp members under the same doors");
 
         TheRawGrainDto rawGrain = { .dayStamp = datetime::from_time((Time)LEAP_STAMP_MICROSECONDS) };
-        assert(marshal{TheRawGrainDto}(&rawGrain) == "{\"dayStamp\":\"2024-02-29T12:30\"}", "the raw @tag grain spelling walks the same wire as the attrmacro");
+        assert(marshal{TheRawGrainDto}(&rawGrain) == "{\"dayStamp\":\"2024-02-29 12:30\"}", "the raw @tag grain spelling walks the same wire as the attrmacro");
     };
 }
 
@@ -197,9 +197,9 @@ fn void pinsTheStampFormatsPinTheAnchors() @test
         // The minute grain pins its own anchors: the clock's seconds and
         // fraction drop, everything before them stays.
         TheRawGrainDto epochGrain = { .dayStamp = datetime::from_time((Time)0) };
-        assert(marshal{TheRawGrainDto}(&epochGrain) == "{\"dayStamp\":\"1970-01-01T00:00\"}", "the minute grain renders the epoch midnight");
+        assert(marshal{TheRawGrainDto}(&epochGrain) == "{\"dayStamp\":\"1970-01-01 00:00\"}", "the minute grain renders the epoch midnight");
         TheRawGrainDto leapGrain = { .dayStamp = datetime::from_time((Time)LEAP_STAMP_MICROSECONDS) };
-        assert(marshal{TheRawGrainDto}(&leapGrain) == "{\"dayStamp\":\"2024-02-29T12:30\"}", "the minute grain renders the leap-day clock");
+        assert(marshal{TheRawGrainDto}(&leapGrain) == "{\"dayStamp\":\"2024-02-29 12:30\"}", "the minute grain renders the leap-day clock");
 
         // The TzDateTime arm renders the member's wall clock under the Z
         // law: the offset itself never reaches the bytes (an hour-east stamp
@@ -220,7 +220,7 @@ fn void pinsTheMinuteGrainTagIsAMarshalTagOnly() @test
         TheStampedDto zeroDto;
         theZeroStampedDto(&zeroDto);
         String wireText = marshalTheStampedOrStop(&zeroDto);
-        assert(wireText.contains("\"minuteStamp\":\"1970-01-01T00:00\""), "the minute grain renders YYYY-MM-DDTHH:MM");
+        assert(wireText.contains("\"minuteStamp\":\"1970-01-01 00:00\""), "the minute grain renders YYYY-MM-DDTHH:MM");
 
         // Unmarshal: the tag is marshal-only — a full-grain payload binds
         // the whole instant into the minute-grain member untouched.
@@ -257,7 +257,7 @@ fn void pinsTheStampParseAnswersTheHandComputedInstants() @test
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"1969-12-31T23:59:59.999999Z\"}").createdAtStamp.time == (Time)-1, "the pre-epoch text parses to the negative instant");
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29T12:30:45.123456Z\"}").createdAtStamp.time == (Time)LEAP_STAMP_MICROSECONDS, "the leap-day text parses to the constant");
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29\"}").createdAtStamp.time == (Time)1709164800000000, "the date-only shape parses as midnight");
-        assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29T12:30\"}").createdAtStamp.time == (Time)1709209800000000, "the minute-grain shape parses with zero seconds");
+        assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29 12:30\"}").createdAtStamp.time == (Time)1709209800000000, "the minute-grain shape parses with zero seconds");
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29 12:30:45.123456Z\"}").createdAtStamp.time == (Time)LEAP_STAMP_MICROSECONDS, "the space separator parses like the conversor's");
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29T12:30:45+02:00\"}").createdAtStamp.time == (Time)1709202645000000, "the offset shape shifts to the instant");
         assert(unmarshalTheStampedOrStop("{\"createdAtStamp\":\"2024-02-29T12:30:45.1234Z\"}").createdAtStamp.time == (Time)1709209845123400, "a short fraction right-pads the way the conversor pads");
@@ -374,7 +374,7 @@ fn void pinsTheSliceDoorsSpellTheArrayWire() @test
         assert(boundItems!![1].nameText == "Casa Amarela" && boundItems!![1].deletedAtStamp == null, "the second element binds");
 
         // A minute-grain payload inside a slice binds the same way.
-        TheStampedDto[]? grainItems = unmarshal_slice{TheStampedDto}("[{\"minuteStamp\":\"2024-02-29T12:30\"}]");
+        TheStampedDto[]? grainItems = unmarshal_slice{TheStampedDto}("[{\"minuteStamp\":\"2024-02-29 12:30\"}]");
         assert(@ok(grainItems) && grainItems!!.len == 1 && grainItems!![0].minuteStamp.time == (Time)1709209800000000, "the slice element parses the minute grain");
 
         // A non-object element refuses the slice door — elements are dtos.
