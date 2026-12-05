@@ -87,21 +87,36 @@ ListingDto?  back     = json_c3::unmarshal{ListingDto}(wireText); // bind by the
 |---|---|---|
 | `@tag("json_name", "wire_key")` | `@JsonName("wire_key")` | the emitted and expected key is the tag text — one key answer serves both directions, so the rename cannot drift |
 | `@tag("json_skip", true)` | `@JsonSkip` | the member is skipped **entirely**: never emitted, never read, never faults |
+| `@tag("json_omit_null", true)` | `@JsonOmitNull` | a null `T*` member's key is **absent** from the marshal entirely (the filled pointer walks unchanged); a marshal tag only |
+| `@tag("json_dt_format", "minutes")` | `@JsonDtFormat("minutes")` | a `DateTime`/`TzDateTime` member renders in **minute grain** `YYYY-MM-DDTHH:MM` instead of the full microsecond stamp; a marshal tag only — the unmarshal parses both shapes back regardless |
+
+### The stamp members (DateTime / TzDateTime)
+
+A member of type `DateTime`, `TzDateTime`, or a pointer or slice of either rides the wire as the quoted stamp text `YYYY-MM-DDTHH:MM:SS.ffffffZ` — microsecond precision, always zero-padded, always `Z`, **byte-compatible with the foundation conversors' timestamp format** (the emitter and the parse door are ported into `json_datetime.c3`, which owns every stamp byte). `std::time`'s `Time` is epoch **microseconds**, so the round trip is the same instant bit for bit; a `TzDateTime` renders its wall clock and always spells `Z` (the member's `gmt_offset` never travels), and the parse accepts both grains plus the date-only shape, folding back through `datetime::from_time` / `from_time_tz(micros, 0)`.
+
+### The top-level slice doors
+
+```c3
+String wireText     = json_c3::marshal_slice{ListingDto}(&items);     // [...] — the empty slice spells []
+ListingDto[]? back  = json_c3::unmarshal_slice{ListingDto}(payload); // a top-level array binds into a pool slice
+```
+
+Every element walks its own declaration through the same doors a member value rides, so a slice of stamp-carrying dtos spells the same element bytes the object door spells. A non-array root (or a non-object element) refuses `JSON_BODY_REFUSED`.
 
 ### Marshal laws
 
-- Members render **in declaration order** through the writer doors — strings ride the serde-exact escape table, doubles answer the `%.17g` DOUBLE TEXT LAW door (non-finite → `null`), the comma law holds. The marshal is a walker, not a formatter: it spells no JSON of its own.
-- A null `T*` member writes the explicit `"key":null`; a filled one writes the value behind it.
+- Members render **in declaration order** through the writer doors — strings ride the serde-exact escape table, doubles answer the `%.17g` DOUBLE TEXT LAW door (non-finite → `null`), stamps answer the ported conversor emitter, the comma law holds. The marshal is a walker, not a formatter: it spells no JSON of its own.
+- A null `T*` member writes the explicit `"key":null`; a filled one writes the value behind it (`@JsonOmitNull` drops the key instead).
 - Zero, `false`, and the empty slice are **values** (`[]`), never absence.
 - A nested dto struct recurses; a slice renders `[...]`.
-- The supported member set: `String`, whole numbers, `double`/`float`, `bool`, nested dto structs, slices of any of them, and `T*` of any of them. Anything else (an enum, a std container, a fixed array) is a **compile-time error**, never garbage bytes.
+- The supported member set: `String`, whole numbers, `double`/`float`, `bool`, `DateTime`, `TzDateTime`, nested dto structs, slices of any of them, and `T*` of any of them. Anything else (an enum, a std container, a fixed array) is a **compile-time error**, never garbage bytes.
 
 ### Unmarshal laws
 
 - Parses through the strict reader (`parseTheJsonDocument`: object root, the 127-level depth law) and binds members by wire key — `@json_name` honored both directions.
 - A `T*` member **stays null** when the key is absent or explicit `null` (the serde `Option`); a present value allocates its pointee on the caller's pool.
 - A member with no nil spelling that the payload omits **keeps its value** (a fresh dto reads zero). Unknown payload keys are ignored.
-- A type mismatch faults `JSON_FIELD_NOT_FOUND` (the reader's wrong-kind fault): a text is not a number, null is not a value member, a negative whole number is not an unsigned member. A float member accepts a whole-number payload (prices carry whole numbers). Malformed or non-object bodies fault `JSON_BODY_REFUSED`.
+- A type mismatch faults `JSON_FIELD_NOT_FOUND` (the reader's wrong-kind fault): a text is not a number, null is not a value member, a negative whole number is not an unsigned member, garbage is not a stamp. A float member accepts a whole-number payload (prices carry whole numbers). Malformed or non-object bodies fault `JSON_BODY_REFUSED`.
 - The dto's strings, slices and pointees live on the caller's pool — call both doors inside an `@pool`, exactly like the reader and writer.
 
 ## Doors
@@ -110,7 +125,9 @@ ListingDto?  back     = json_c3::unmarshal{ListingDto}(wireText); // bind by the
 
 **Reader** (`src/json_reader.c3`): `parseTheJsonDocument` (object root), `checkIfTheTextIsAJsonValue` (any root), typed getters — `getTheText/Number/Boolean/RealNumber/Array/ObjectFromTheJson` and the `...FromTheJsonObject` twins — `checkIfTheJsonHoldsTheKey`, array element doors (default-answer: out of range / wrong kind reads as empty, zero, false), `getTheTextWithinWidthFromTheJson[Object]`, raw/render doors — `getTheRawJsonTextFromTheJson[Object]` (document order), `getTheSortedCompactJsonText` (bytewise-sorted keys, the serde `Value` BTreeMap order), `getTheRawJsonTextWithoutKeysFromTheJsonObject` (redaction), shared empty views and count doors.
 
-**Reflection** (`src/json_reflect.c3`): `marshal{Dto}(&dto)` — the compact frozen wire bytes, declaration order; `unmarshal{Dto}(payload)` — binds by the same declarations; the `@JsonName` / `@JsonSkip` attrmacro spellings (raw `@tag(...)` equally honored).
+**Reflection** (`src/json_reflect.c3`): `marshal{Dto}(&dto)` — the compact frozen wire bytes, declaration order; `unmarshal{Dto}(payload)` — binds by the same declarations; `marshal_slice{Dto}(items)` / `unmarshal_slice{Dto}(payload)` — the top-level `[...]` doors; the `@JsonName` / `@JsonSkip` / `@JsonOmitNull` / `@JsonDtFormat` attrmacro spellings (raw `@tag(...)` equally honored).
+
+**Stamps** (`src/json_datetime.c3`): `formatTheStampIntoTheBuffer` (the ported conversor emitter), `JsonWriter.writeTheStampToTheJsonObject[.writeTheTzStampToTheJsonObject]` (the writer doors the walker rides), `parseTheStampTextAsTime` (the ported parse door — full grain, minute grain, date-only, `Z` or `±hh:mm`), `readTheDateTimeFromTheStampText` / `readTheTzDateTimeFromTheStampText` (the fault-folding binds).
 
 ## Usage
 
@@ -147,14 +164,18 @@ struct ListingDto
     String* noteText;                              // null -> "noteText":null
     String internalNotes @tag("json_skip", true);  // never on the wire
     String contractId @JsonName("contract_id");    // renamed on the wire
+    DateTime createdAtStamp;                       // "1970-01-01T00:00:00.000000Z" shape, always Z
+    DateTime publishedAtMinute @JsonDtFormat("minutes"); // "YYYY-MM-DDTHH:MM" grain
 }
 
 @pool()
 {
-    ListingDto listing = { .titleText = "Casa Azul", .roomCount = 3, .noteText = null, .internalNotes = "x", .contractId = "CT-12" };
+    ListingDto listing = { .titleText = "Casa Azul", .roomCount = 3, .noteText = null, .internalNotes = "x", .contractId = "CT-12", .createdAtStamp = std::time::datetime::from_time(0), .publishedAtMinute = std::time::datetime::from_time(0) };
     String wireText = json_c3::marshal{ListingDto}(&listing);
-    // {"titleText":"Casa Azul","roomCount":3,"noteText":null,"contract_id":"CT-12"}
+    // {"titleText":"Casa Azul","roomCount":3,"noteText":null,"contract_id":"CT-12","createdAtStamp":"1970-01-01T00:00:00.000000Z","publishedAtMinute":"1970-01-01T00:00"}
     ListingDto? back = json_c3::unmarshal{ListingDto}(wireText);
+    ListingDto[] items = { listing, listing };
+    String arrayText = json_c3::marshal_slice{ListingDto}(items); // [...]
 };
 ```
 
@@ -165,7 +186,7 @@ Requires `c3c` 0.8.x (compiled and tested with 0.8.6).
 ```sh
 c3c build            # build/json_c3.c3l (source-lib)
 c3c build json_c3_static   # build/json_c3_static.a (static-lib)
-c3c test             # 60 tests
+c3c test             # 70 tests
 ```
 
 To depend on it from another project, copy `build/json_c3.c3l` into the consuming project's `lib/` and add `"json_c3"` to its `dependencies`.
