@@ -283,6 +283,12 @@ fn void? bindTheJsonValue(Object* node, Slot* slot) <Slot>
                 return JSON_FIELD_NOT_FOUND~;
             }
             *slot = node.b;
+        $case ENUM:
+            if (!node.is_string())
+            {
+                return JSON_FIELD_NOT_FOUND~;
+            }
+            *slot = Slot::lookup_field(wire, node.s) ?? JSON_FIELD_NOT_FOUND~!;
         $case STRUCT:
             $if Slot::is_generic(List):
                 bindTheJsonValueList{Slot}(node, slot)!;

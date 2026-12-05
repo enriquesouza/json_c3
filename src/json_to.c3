@@ -96,6 +96,8 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
             out.append(theRealNumberWireText((double)value));
         $case BOOL:
             out.append(value ? "true" : "false");
+        $case ENUM:
+            appendTheJsonString(out, value.wire);
         $case STRUCT:
             $if Value::is_generic(List):
                 var $Element = Value::generic_args[0];

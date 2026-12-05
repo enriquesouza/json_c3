@@ -460,3 +460,29 @@ fn void pinsTheDocumentDoors() @test
         assert(countNumber!! == 42, "the primitive top-level number binds");
     };
 }
+
+enum TestKind : int (String wire) { HOURS { "hours" }, DAY { "day" }, WEEK { "week" } }
+
+struct TestEnumDto
+{
+    TestKind kind;
+    TestKind* optionalKind;
+}
+
+fn void test_enum_binds_and_renders_by_wire_name() @test
+{
+    @pool()
+    {
+        TestEnumDto dto = { .kind = TestKind.DAY, .optionalKind = null };
+        String json = toJson{TestEnumDto}(&dto);
+        assert(json == "{\"kind\":\"day\",\"optionalKind\":null}", "enum renders its wire name, got %s", json);
+        TestEnumDto? back = fromJson{TestEnumDto}(json);
+        assert(@ok(back) && back!!.kind == TestKind.DAY, "enum binds by its wire name");
+        TestEnumDto? hours = fromJson{TestEnumDto}("{\"kind\":\"hours\"}");
+        assert(@ok(hours) && hours!!.kind == TestKind.HOURS, "hours binds to HOURS");
+        TestEnumDto? bad = fromJson{TestEnumDto}("{\"kind\":\"nope\"}");
+        assert(@catch(bad), "an unknown enum name faults");
+        TestEnumDto? wrongType = fromJson{TestEnumDto}("{\"kind\":3}");
+        assert(@catch(wrongType), "a non-string enum value faults");
+    };
+}
