@@ -24,7 +24,7 @@ const String[32] JSON_ESCAPE_TEXTS = {
 macro String toJson(Value* value) <Value>
 {
     DString out = dstring::temp();
-    writeTheJsonValue{Value}(&out, *value, false);
+    writeTheJsonValue{Value}(&out, *value, "");
     return out.str_view();
 }
 
@@ -56,19 +56,19 @@ macro void @writeTheJsonMembers($Type, DString* out, #value)
                     out.append(*#value.$field);
                 }
             $else
-                bool minuteGrainFlag = false;
+                String dtFormatText = "";
                 $if $field.has_tag("json_dt_format"):
-                    minuteGrainFlag = $field.get_tag("json_dt_format") == "minutes";
+                    dtFormatText = $field.get_tag("json_dt_format");
                 $endif
                 $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_omit_null"):
                     if (#value.$field != null)
                     {
                         writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
-                        writeTheJsonValue{$FieldType}(out, #value.$field, minuteGrainFlag);
+                        writeTheJsonValue{$FieldType}(out, #value.$field, dtFormatText);
                     }
                 $else
                     writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
-                    writeTheJsonValue{$FieldType}(out, #value.$field, minuteGrainFlag);
+                    writeTheJsonValue{$FieldType}(out, #value.$field, dtFormatText);
                 $endif
             $endif
         $endif
@@ -88,7 +88,7 @@ macro bool has_json_encode($Ty) @const
     return false;
 }
 
-fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Value>
+fn void writeTheJsonValue(DString* out, Value value, String dtFormatText) <Value>
 {
     $if has_json_encode(Value):
         Object* encoded = value.encode();
@@ -102,7 +102,7 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
                 appendTheJsonString(out, value);
             $else
                 var $Inner = Value::inner;
-                writeTheJsonValue{$Inner}(out, ($Inner)value, minuteGrainFlag);
+                writeTheJsonValue{$Inner}(out, ($Inner)value, dtFormatText);
             $endif
         $case SIGNED_INT:
         $case UNSIGNED_INT:
@@ -123,21 +123,21 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
                     {
                         out.append(",");
                     }
-                    writeTheJsonValue{$Element}(out, elementValue, minuteGrainFlag);
+                    writeTheJsonValue{$Element}(out, elementValue, dtFormatText);
                 }
                 out.append("]");
             $else
                 $if Value::is_generic(HashMap):
-                    writeTheJsonValueMap{Value}(out, &value, minuteGrainFlag);
+                    writeTheJsonValueMap{Value}(out, &value, dtFormatText);
                 $else
                     $if Value::is_generic(SortedMap):
-                        writeTheJsonValueMap{Value}(out, &value, minuteGrainFlag);
+                        writeTheJsonValueMap{Value}(out, &value, dtFormatText);
                     $else
                         $if Value == DateTime:
-                            appendTheJsonStamp(out, value, minuteGrainFlag);
+                            appendTheJsonStamp(out, value, dtFormatText);
                         $else
                             $if Value == TzDateTime:
-                                appendTheJsonStamp(out, value.date_time, minuteGrainFlag);
+                                appendTheJsonStamp(out, value.date_time, dtFormatText);
                             $else
                                 out.append("{");
                                 @writeTheJsonMembers(Value, out, &value);
@@ -198,7 +198,7 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
             $if $Pointee == Object:
                 writeTheDocumentValue(out, value, false);
             $else
-                writeTheJsonValue{$Pointee}(out, *value, minuteGrainFlag);
+                writeTheJsonValue{$Pointee}(out, *value, dtFormatText);
             $endif
         $case SLICE:
         $case ARRAY:
@@ -210,7 +210,7 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
                 {
                     out.append(",");
                 }
-                writeTheJsonValue{$Element}(out, elementValue, minuteGrainFlag);
+                writeTheJsonValue{$Element}(out, elementValue, dtFormatText);
             }
             out.append("]");
         $default:
@@ -218,7 +218,7 @@ fn void writeTheJsonValue(DString* out, Value value, bool minuteGrainFlag) <Valu
     $endswitch
 }
 
-fn void writeTheJsonValueMap(DString* out, Map* map, bool minuteGrainFlag) <Map>
+fn void writeTheJsonValueMap(DString* out, Map* map, String dtFormatText) <Map>
 {
     $if Map::is_generic(HashMap) || Map::is_generic(SortedMap):
         var $Key = Map::generic_args[0];
@@ -238,7 +238,7 @@ fn void writeTheJsonValueMap(DString* out, Map* map, bool minuteGrainFlag) <Map>
             firstEntryFlag = false;
             appendTheJsonString(out, entry.key);
             out.append(":");
-            writeTheJsonValue{$Mapped}(out, entry.value, minuteGrainFlag);
+            writeTheJsonValue{$Mapped}(out, entry.value, dtFormatText);
         }
         out.append("}");
     $endif
@@ -301,9 +301,14 @@ fn String theRealNumberWireText(double realNumberValue)
     return string::tformat("%.17g", realNumberValue);
 }
 
-fn void appendTheJsonStamp(DString* out, DateTime stampValue, bool minuteGrainFlag)
+fn void appendTheJsonStamp(DString* out, DateTime stampValue, String dtFormatText)
 {
-    if (minuteGrainFlag)
+    if (dtFormatText == "date")
+    {
+        appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.DATEONLY));
+        return;
+    }
+    if (dtFormatText == "minutes")
     {
         appendTheJsonString(out, string::tformat("%04d-%02d-%02d %02d:%02d",
             stampValue.year, stampValue.month.ordinal + 1, (int)stampValue.day, (int)stampValue.hour, (int)stampValue.min));

@@ -636,3 +636,20 @@ fn void test_any_binds_and_renders_the_native_scalar_or_list() @test
         assert(toJson{TestAnyDto}(&dto) == "{\"count\":3,\"coordinate\":-23.5,\"listingIds\":[7,9],\"label\":\"near\"}", "the anys render their held native value");
     };
 }
+
+struct TestDateOnlyDto
+{
+    DateTime day @JsonDtFormat("date");
+}
+
+fn void test_date_only_format_renders_the_civil_day() @test
+{
+    @pool()
+    {
+        TestDateOnlyDto dto = { .day = datetime::from_time((Time)1772409600000000) };
+        String json = toJson{TestDateOnlyDto}(&dto);
+        assert(json == "{\"day\":\"2026-03-02\"}", "the date grain renders DATEONLY, got %s", json);
+        TestDateOnlyDto? back = fromJson{TestDateOnlyDto}("{\"day\":\"2026-03-02\"}");
+        assert(@ok(back) && back!!.day.time == (Time)1772409600000000, "a date-only text binds back to the same midnight");
+    };
+}
