@@ -15,6 +15,9 @@ excuse {
 
 const sz JSON_MAXIMUM_NESTING_DEPTH = 127;
 
+const long JSON_ONE_DAY_IN_SECONDS = 86400;
+const long JSON_ONE_HOUR_IN_SECONDS = 3600;
+
 // A type with a static `decode(Object*)` method binds from its JSON node through
 // that method — the native typed representation of a value the wire spells
 // another way (a clock "HH:MM" becomes typed minutes, never a String field).
@@ -618,10 +621,135 @@ fn bool parseTheStampTextAsTime(String stampText, Time* outTimeValue)
     return true;
 }
 
+// The booking wire's day-first spelling: `dd/MM/yyyy` followed by `HH:MM[:SS]`,
+// one optional trailing `Z`, no fraction and no offset. The digit widths, the
+// range checks and the refusal set are the frozen booking grammar's own walk,
+// so the text binds straight to a DateTime/TzDateTime instead of travelling as
+// a String: the day and the month take 1..2 digits, the year 4, blanks are
+// allowed before every number, the month and the day are checked against the
+// real month length, hour 23 and minute 59 are the ceilings, second 60 folds
+// onto 59, and the whole text must be consumed after one trailing `Z`. The
+// instant is UTC.
+fn sz skipTheDayFirstStampBlanks(String stampText, sz cursorIndex)
+{
+    sz skippedIndex = cursorIndex;
+    while (skippedIndex < stampText.len && stampText[skippedIndex].is_blank())
+    {
+        skippedIndex += 1;
+    }
+    return skippedIndex;
+}
+
+fn bool readTheDayFirstStampNumber(String stampText, sz* cursorIndexPointer, sz maximumDigitCount, long* outNumberValue)
+{
+    sz digitStartIndex = skipTheDayFirstStampBlanks(stampText, *cursorIndexPointer);
+    long numberValue = 0;
+    sz digitCount = 0;
+    while (digitCount < maximumDigitCount && digitStartIndex + digitCount < stampText.len && stampText[digitStartIndex + digitCount].is_digit())
+    {
+        numberValue = numberValue * 10 + (long)(stampText[digitStartIndex + digitCount] - '0');
+        digitCount += 1;
+    }
+    if (digitCount == 0)
+    {
+        return false;
+    }
+    *outNumberValue = numberValue;
+    *cursorIndexPointer = digitStartIndex + digitCount;
+    return true;
+}
+
+fn bool readTheDayFirstStampSeparator(String stampText, sz* cursorIndexPointer, char expectedByte)
+{
+    if (*cursorIndexPointer >= stampText.len || stampText[*cursorIndexPointer] != expectedByte)
+    {
+        return false;
+    }
+    *cursorIndexPointer += 1;
+    return true;
+}
+
+fn int getTheDaysInTheStampMonth(long yearValue, long monthValue)
+{
+    int[12] monthDayCounts = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (monthValue == 2 && ((yearValue % 4 == 0 && yearValue % 100 != 0) || yearValue % 400 == 0))
+    {
+        return 29;
+    }
+    return monthDayCounts[(int)monthValue - 1];
+}
+
+fn bool checkTheDayFirstStampNumbers(long dayValue, long monthValue, long yearValue, long hourValue, long minuteValue, long secondValue)
+{
+    if (monthValue < 1 || monthValue > 12)
+    {
+        return false;
+    }
+    if (hourValue > 23 || minuteValue > 59 || secondValue > 60)
+    {
+        return false;
+    }
+    return dayValue >= 1 && dayValue <= (long)getTheDaysInTheStampMonth(yearValue, monthValue);
+}
+
+fn bool readTheTimeFromTheDayFirstStampText(String stampText, Time* outTimeValue)
+{
+    if (stampText.len == 0 || outTimeValue == null)
+    {
+        return false;
+    }
+    String trimmedStampText = stampText.trim_charset();
+    sz trimmedEndIndex = trimmedStampText.len;
+    if (trimmedEndIndex > 0 && trimmedStampText[trimmedEndIndex - 1] == 'Z')
+    {
+        trimmedEndIndex -= 1;
+    }
+    String stamp = trimmedStampText[:trimmedEndIndex];
+    sz cursorIndex = 0;
+    long dayValue = 0;
+    long monthValue = 0;
+    long yearValue = 0;
+    if (!readTheDayFirstStampNumber(stamp, &cursorIndex, 2, &dayValue)
+        || !readTheDayFirstStampSeparator(stamp, &cursorIndex, '/')
+        || !readTheDayFirstStampNumber(stamp, &cursorIndex, 2, &monthValue)
+        || !readTheDayFirstStampSeparator(stamp, &cursorIndex, '/')
+        || !readTheDayFirstStampNumber(stamp, &cursorIndex, 4, &yearValue))
+    {
+        return false;
+    }
+    cursorIndex = skipTheDayFirstStampBlanks(stamp, cursorIndex);
+    long hourValue = 0;
+    long minuteValue = 0;
+    if (!readTheDayFirstStampNumber(stamp, &cursorIndex, 2, &hourValue)
+        || !readTheDayFirstStampSeparator(stamp, &cursorIndex, ':')
+        || !readTheDayFirstStampNumber(stamp, &cursorIndex, 2, &minuteValue))
+    {
+        return false;
+    }
+    cursorIndex = skipTheDayFirstStampBlanks(stamp, cursorIndex);
+    if (cursorIndex != stamp.len || !checkTheDayFirstStampNumbers(dayValue, monthValue, yearValue, hourValue, minuteValue, 0))
+    {
+        return false;
+    }
+    long dayCount = countTheDaysSinceTheUnixEpoch(yearValue, monthValue, dayValue);
+    long unixSeconds = dayCount * JSON_ONE_DAY_IN_SECONDS + hourValue * JSON_ONE_HOUR_IN_SECONDS + minuteValue * 60;
+    *outTimeValue = (Time)(unixSeconds * (long)time::SEC);
+    return true;
+}
+
+fn bool parseTheStampTextAsAcceptedTime(String stampText, Time* outTimeValue)
+{
+    if (readTheTimeFromTheDayFirstStampText(stampText, outTimeValue))
+    {
+        return true;
+    }
+    return parseTheStampTextAsTime(stampText, outTimeValue);
+}
+
 fn DateTime? readTheDateTimeFromTheStampText(String stampText)
 {
     Time parsedTime;
-    if (!parseTheStampTextAsTime(stampText, &parsedTime))
+    if (!parseTheStampTextAsAcceptedTime(stampText, &parsedTime))
     {
         return JSON_FIELD_NOT_FOUND~;
     }
@@ -631,7 +759,7 @@ fn DateTime? readTheDateTimeFromTheStampText(String stampText)
 fn TzDateTime? readTheTzDateTimeFromTheStampText(String stampText)
 {
     Time parsedTime;
-    if (!parseTheStampTextAsTime(stampText, &parsedTime))
+    if (!parseTheStampTextAsAcceptedTime(stampText, &parsedTime))
     {
         return JSON_FIELD_NOT_FOUND~;
     }

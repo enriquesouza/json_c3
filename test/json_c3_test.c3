@@ -439,6 +439,34 @@ fn void pinsTheStampParseShapes() @test
     };
 }
 
+fn void pinsTheDayFirstStampArm() @test
+{
+    @pool()
+    {
+        TheStampedDto isoBound = bindOrStop{TheStampedDto}("{\"createdAtStamp\":\"2026-03-10T15:20:00Z\"}");
+        TheStampedDto dayFirstBound = bindOrStop{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20\"}");
+        assert(dayFirstBound.createdAtStamp.time == isoBound.createdAtStamp.time, "the day-first minute text binds the ISO twin's instant");
+        assert(dayFirstBound.createdAtStamp.time == (Time)1773156000000000, "the day-first text lands on the pinned epoch");
+        TheStampedDto singleDigitDayBound = bindOrStop{TheStampedDto}("{\"createdAtStamp\":\"10/3/2026 15:20\"}");
+        assert(singleDigitDayBound.createdAtStamp.time == isoBound.createdAtStamp.time, "a one-digit day and month bind the same instant");
+        TheStampedDto zuluBound = bindOrStop{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20Z\"}");
+        assert(zuluBound.createdAtStamp.time == isoBound.createdAtStamp.time, "the single trailing Z binds the same instant");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20:30Z\"}")) == JSON_FIELD_NOT_FOUND, "the day-first grammar is minutes-only: seconds refuse");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20:60\"}")) == JSON_FIELD_NOT_FOUND, "the day-first grammar is minutes-only: a leap second refuses");
+        TheStampedDto tzBoundDto = bindOrStop{TheStampedDto}("{\"updatedAtStamp\":\"10/03/2026 15:20\"}");
+        assert(tzBoundDto.updatedAtStamp.time == isoBound.createdAtStamp.time, "the TzDateTime arm binds the day-first text to the same instant");
+        assert(tzBoundDto.updatedAtStamp.gmt_offset == 0, "the TzDateTime arm binds the day-first text as UTC");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026\"}")) == JSON_FIELD_NOT_FOUND, "a date-only day-first text refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"31/02/2026 10:00\"}")) == JSON_FIELD_NOT_FOUND, "february 31 refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"29/02/2025 10:00\"}")) == JSON_FIELD_NOT_FOUND, "february 29 of a common year refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"13/13/2026 10:00\"}")) == JSON_FIELD_NOT_FOUND, "month 13 refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 24:00\"}")) == JSON_FIELD_NOT_FOUND, "hour 24 refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20:30.5\"}")) == JSON_FIELD_NOT_FOUND, "a fraction refuses");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20:30.5Z\"}")) == JSON_FIELD_NOT_FOUND, "a fraction refuses before the trailing Z");
+        assert(@catch(fromJson{TheStampedDto}("{\"createdAtStamp\":\"10/03/2026 15:20+02:00\"}")) == JSON_FIELD_NOT_FOUND, "an offset refuses");
+    };
+}
+
 fn void pinsTheDocumentDoors() @test
 {
     @pool()

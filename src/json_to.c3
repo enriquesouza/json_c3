@@ -21,8 +21,6 @@ const String[32] JSON_ESCAPE_TEXTS = {
     "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007", "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f", "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017", "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
 };
 
-const sz JSON_STAMP_TEXT_CAPACITY_IN_BYTES = 28;
-
 macro String toJson(Value* value) <Value>
 {
     DString out = dstring::temp();
@@ -305,54 +303,17 @@ fn String theRealNumberWireText(double realNumberValue)
 
 fn void appendTheJsonStamp(DString* out, DateTime stampValue, bool minuteGrainFlag)
 {
-    char[JSON_STAMP_TEXT_CAPACITY_IN_BYTES] stampBuffer;
-    sz stampTextLength = formatTheStampIntoTheBuffer(stampValue, stampBuffer[..], minuteGrainFlag);
-    appendTheJsonString(out, (String)stampBuffer[:stampTextLength]);
-}
-
-fn sz formatTheStampIntoTheBuffer(DateTime stampValue, char[] destination, bool minuteGrainFlag)
-{
-    if (destination.len < JSON_STAMP_TEXT_CAPACITY_IN_BYTES)
-    {
-        return 0;
-    }
-    int yearValue = stampValue.year;
-    destination[0] = (char)('0' + (yearValue / 1000) % 10);
-    destination[1] = (char)('0' + (yearValue / 100) % 10);
-    destination[2] = (char)('0' + (yearValue / 10) % 10);
-    destination[3] = (char)('0' + yearValue % 10);
-    destination[4] = '-';
-    writeTheStampFieldDigits(destination[5:2], stampValue.month.ordinal + 1);
-    destination[7] = '-';
-    writeTheStampFieldDigits(destination[8:2], stampValue.day);
-    destination[10] = minuteGrainFlag ? ' ' : 'T';
-    writeTheStampFieldDigits(destination[11:2], stampValue.hour);
-    destination[13] = ':';
-    writeTheStampFieldDigits(destination[14:2], stampValue.min);
     if (minuteGrainFlag)
     {
-        return 16;
+        appendTheJsonString(out, string::tformat("%04d-%02d-%02d %02d:%02d",
+            stampValue.year, stampValue.month.ordinal + 1, (int)stampValue.day, (int)stampValue.hour, (int)stampValue.min));
+        return;
     }
-    destination[16] = ':';
-    writeTheStampFieldDigits(destination[17:2], stampValue.sec);
-    long fractionMicroseconds = (long)stampValue.usec;
-    if (fractionMicroseconds < 0)
+    if (stampValue.usec < 0)
     {
-        fractionMicroseconds = fractionMicroseconds + 1000000;
+        // std::time keeps a negative sub-second remainder for pre-epoch instants,
+        // while the wire spelling has no sign slot: fold it as the old emitter did.
+        stampValue.usec += 1000000;
     }
-    destination[19] = '.';
-    destination[20] = (char)('0' + (int)((fractionMicroseconds / 100000) % 10));
-    destination[21] = (char)('0' + (int)((fractionMicroseconds / 10000) % 10));
-    destination[22] = (char)('0' + (int)((fractionMicroseconds / 1000) % 10));
-    destination[23] = (char)('0' + (int)((fractionMicroseconds / 100) % 10));
-    destination[24] = (char)('0' + (int)((fractionMicroseconds / 10) % 10));
-    destination[25] = (char)('0' + (int)(fractionMicroseconds % 10));
-    destination[26] = 'Z';
-    return 27;
-}
-
-fn void writeTheStampFieldDigits(char[] destination, int fieldValue)
-{
-    destination[0] = (char)('0' + (fieldValue / 10) % 10);
-    destination[1] = (char)('0' + fieldValue % 10);
+    appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.RFC3339MS));
 }
