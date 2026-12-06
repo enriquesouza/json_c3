@@ -308,6 +308,11 @@ fn void appendTheJsonStamp(DString* out, DateTime stampValue, String dtFormatTex
         appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.DATEONLY));
         return;
     }
+    if (dtFormatText == "seconds")
+    {
+        appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.RFC3339));
+        return;
+    }
     if (dtFormatText == "minutes")
     {
         appendTheJsonString(out, string::tformat("%04d-%02d-%02d %02d:%02d",
