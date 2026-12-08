@@ -350,7 +350,10 @@ fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_form
     }
     if (stamp_value.usec < 0)
     {
-        stamp_value.usec += 1000000;
+        long instant_useconds   = (long)stamp_value.time;
+        long remainder_useconds = instant_useconds % 1000000;
+        stamp_value             = datetime::from_time((Time)(instant_useconds - remainder_useconds - 1000000));
+        stamp_value.usec        = (int)(1000000 + remainder_useconds);
     }
     append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339MS));
 }

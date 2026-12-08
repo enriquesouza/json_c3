@@ -677,6 +677,11 @@ fn void pins_the_document_doors() @test
 				{ "visible_text", "raw_text" }
 			)!! == "{\"room\":\"sala\"}", "without_keys_in_json drops named keys from raw JSON text");
 			assert(@catch(without_keys_in_json("[1,2]", { "a" })) == JSON_BODY_REFUSED, "without_keys_in_json refuses non-object JSON");
+			assert(@catch(from_json{DateTime}("\"2024-02-31T00:00:00Z\"")) == JSON_FIELD_NOT_FOUND, "the year-first stamp refuses a nonexistent day");
+			assert(from_json{DateTime}("\"2024-02-29T00:00:00Z\"")!!.format(tmem, DateTimeFormat.DATEONLY) == "2024-02-29", "the year-first stamp accepts the leap day");
+			assert(@catch(from_json{DateTime}("\"2023-02-29T00:00:00Z\"")) == JSON_FIELD_NOT_FOUND, "the year-first stamp refuses February 29 off a leap year");
+			DateTime pre_epoch_value = from_json{DateTime}("\"1969-12-31T23:59:58.5Z\"")!!;
+			assert(to_json{DateTime}(&pre_epoch_value) == "\"1969-12-31T23:59:58.500000Z\"", "the pre-epoch fractional stamp renders the true fraction");
 		long[] numbers = bind_or_stop{long[]}("[4,2]");
 		assert(numbers.len == 2, "the primitive top-level array binds");
 		assert(numbers[0] == 4, "the primitive element binds");

@@ -641,7 +641,7 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 	{
 		return false;
 	}
-	if (month_value < 1 || month_value > 12 || day_value < 1 || day_value > 31)
+	if (month_value < 1 || month_value > 12 || day_value < 1 || day_value > (long)get_the_days_in_the_stamp_month(year_value, month_value))
 	{
 		return false;
 	}
