@@ -91,6 +91,21 @@ fn Object* without_keys(Object* document, String[] removed_key_texts)
 	return redacted_document;
 }
 
+fn String? without_keys_in_json(String json_text, String[] removed_key_texts)
+{
+	Object*? document = parse_document(json_text);
+	if (catch document)
+	{
+		return JSON_BODY_REFUSED~;
+	}
+	if (!document.is_map())
+	{
+		return JSON_BODY_REFUSED~;
+	}
+	Object* redacted_document = without_keys(document, removed_key_texts);
+	return to_json{Object*}(&redacted_document);
+}
+
 fn int compare_the_texts_bytewise(String first_text, String second_text)
 {
 	return first_text.compare_to(second_text);

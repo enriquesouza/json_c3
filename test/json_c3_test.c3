@@ -667,11 +667,16 @@ fn void pins_the_document_doors() @test
 		assert(canonicalize("[]")!! == "[]", "an empty array canonicalizes");
 		assert(canonicalize("{}")!! == "{}", "an empty object canonicalizes");
 		assert(@catch(canonicalize("{\"a\":")) == JSON_BODY_REFUSED, "the malformed text refuses");
-		Object*? parsed_document  = parse_document("{\"token\":\"secret\",\"keep\":1}");
-		Object* redacted_document = without_keys(parsed_document!!, { "token" });
-		assert(to_json{Object*}(
-			&redacted_document
-		) == "{\"keep\":1}", "the redaction drops the named keys and keeps the rest");
+			Object*? parsed_document  = parse_document("{\"token\":\"secret\",\"keep\":1}");
+			Object* redacted_document = without_keys(parsed_document!!, { "token" });
+			assert(to_json{Object*}(
+				&redacted_document
+			) == "{\"keep\":1}", "the redaction drops the named keys and keeps the rest");
+			assert(without_keys_in_json(
+				"{\"visible_text\":\"ocr\",\"raw_text\":\"x\",\"room\":\"sala\"}",
+				{ "visible_text", "raw_text" }
+			)!! == "{\"room\":\"sala\"}", "without_keys_in_json drops named keys from raw JSON text");
+			assert(@catch(without_keys_in_json("[1,2]", { "a" })) == JSON_BODY_REFUSED, "without_keys_in_json refuses non-object JSON");
 		long[] numbers = bind_or_stop{long[]}("[4,2]");
 		assert(numbers.len == 2, "the primitive top-level array binds");
 		assert(numbers[0] == 4, "the primitive element binds");
