@@ -437,6 +437,52 @@ fn void pins_the_collections_members() @test
 	};
 }
 
+struct TheClockWindowWeekDto
+{
+	DateTime[2][] mon;
+}
+
+struct TheClockScheduleDto
+{
+	TheClockWindowWeekDto* windows @JsonDtFormat("time");
+}
+
+fn void pins_the_clock_date_time_and_fixed_array_doors() @test
+{
+	@pool()
+	{
+		DateTime? morning = from_json{DateTime}("\"09:00\"");
+		assert(!@catch(morning), "short clock parses into DateTime");
+		if (try m = morning)
+		{
+			assert(m.hour == 9 && m.min == 0 && m.day == 1, "morning hour and minute match");
+		}
+		DateTime? midnight_end = from_json{DateTime}("\"24:00\"");
+		assert(!@catch(midnight_end), "24:00 parses into end-of-day DateTime");
+		if (try e = midnight_end)
+		{
+			assert(e.year == 1970 && e.month == Month.JANUARY && e.day == 2 && e.hour == 0 && e.min == 0, "24:00 lands on 1970-01-02 00:00");
+		}
+		assert(@catch(from_json{DateTime}("\"99:00\"")) == JSON_FIELD_NOT_FOUND, "invalid hour refuses");
+		assert(@catch(from_json{DateTime}("\"25:00\"")) == JSON_FIELD_NOT_FOUND, "hour 25 refuses");
+		assert(@catch(from_json{DateTime}("\"24:01\"")) == JSON_FIELD_NOT_FOUND, "24:01 refuses");
+		assert(@catch(from_json{DateTime}("123")) == JSON_FIELD_NOT_FOUND, "number refuses as DateTime");
+		assert(@catch(from_json{DateTime[2]}("[\"09:00\"]")) == JSON_FIELD_NOT_FOUND, "short fixed array refuses");
+		assert(@catch(from_json{DateTime[2]}("[\"09:00\",\"12:00\",\"14:00\"]")) == JSON_FIELD_NOT_FOUND, "long fixed array refuses");
+		TheClockScheduleDto? schedule = from_json{TheClockScheduleDto}(
+			"{\"windows\":{\"mon\":[[\"09:00\",\"12:30\"],[\"14:00\",\"24:00\"]]}}"
+		);
+		assert(!@catch(schedule), "nested schedule binds through DateTime[2] reflection");
+		if (try s = schedule)
+		{
+			assert(s.windows != null && s.windows.mon.len == 2, "two monday windows bind");
+			assert(s.windows.mon[0][0].hour == 9 && s.windows.mon[0][1].min == 30, "first window binds");
+			assert(s.windows.mon[1][1].day == 2 && s.windows.mon[1][1].hour == 0, "24:00 end binds");
+			assert(to_json{TheClockScheduleDto}(&s) == "{\"windows\":{\"mon\":[[\"09:00\",\"12:30\"],[\"14:00\",\"24:00\"]]}}", "time format propagates through nested structs");
+		}
+	};
+}
+
 fn void pins_the_presence_tags() @test
 {
 	@pool()

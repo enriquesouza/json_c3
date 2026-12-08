@@ -36,7 +36,7 @@ macro Value? from_json(String json_text) <Value>
 	Value bound_value;
 	$if Value::kind == TypeKind.STRUCT && !Value::is_generic(
 		List
-	) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object && !has_json_codec(Value):
+	) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object && Value != DateTime && Value != TzDateTime && !has_json_codec(Value):
 		if (!document.is_map())
 		{
 			return JSON_BODY_REFUSED~;
@@ -385,6 +385,11 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 			sz element_count = node.get_len();
 			$if Slot::kind == TypeKind.SLICE:
 				*slot = alloc::new_array(tmem, $Element, element_count);
+			$else
+				if (element_count != Slot::len)
+				{
+					return JSON_FIELD_NOT_FOUND~;
+				}
 			$endif
 			for (sz element_index = 0; element_index < element_count; element_index += 1)
 			{
@@ -783,13 +788,59 @@ fn bool read_the_time_from_the_day_first_stamp_text(String stamp_text, Time* out
 	return true;
 }
 
+fn bool read_the_time_from_the_clock_stamp_text(String stamp_text, Time* out_time_value)
+{
+	if (stamp_text.len == 0 || out_time_value == null)
+	{
+		return false;
+	}
+	String trimmed = stamp_text.trim_charset();
+	String[] parts = trimmed.tsplit(":");
+	if (parts.len != 2 && parts.len != 3)
+	{
+		return false;
+	}
+	foreach (String part : parts)
+	{
+		if (part.len == 0 || part.len > 2)
+		{
+			return false;
+		}
+		foreach (char digit_byte : part)
+		{
+			if (!digit_byte.is_digit())
+			{
+				return false;
+			}
+		}
+	}
+	long hour_value   = parts[0].to_long() ?? -1;
+	long minute_value = parts[1].to_long() ?? -1;
+	long second_value = parts.len == 3 ? (parts[2].to_long() ?? -1) : 0;
+	if (hour_value < 0 || hour_value > 24 || minute_value < 0 || minute_value > 59 || second_value < 0 || second_value > 59)
+	{
+		return false;
+	}
+	if (hour_value == 24 && (minute_value != 0 || second_value != 0))
+	{
+		return false;
+	}
+	long unix_seconds = hour_value * JSON_ONE_HOUR_IN_SECONDS + minute_value * 60 + second_value;
+	*out_time_value = (Time)(unix_seconds * (long)time::SEC);
+	return true;
+}
+
 fn bool parse_the_stamp_text_as_accepted_time(String stamp_text, Time* out_time_value)
 {
 	if (read_the_time_from_the_day_first_stamp_text(stamp_text, out_time_value))
 	{
 		return true;
 	}
-	return parse_the_stamp_text_as_time(stamp_text, out_time_value);
+	if (parse_the_stamp_text_as_time(stamp_text, out_time_value))
+	{
+		return true;
+	}
+	return read_the_time_from_the_clock_stamp_text(stamp_text, out_time_value);
 }
 
 fn DateTime? read_the_date_time_from_the_stamp_text(String stamp_text)

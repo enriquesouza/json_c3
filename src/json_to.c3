@@ -37,7 +37,7 @@ macro String @the_wire_key_of_the_member($field)
     return wire_key_text;
 }
 
-macro void @write_the_json_members($Type, DString* out, #value)
+macro void @write_the_json_members($Type, DString* out, #value, String inherited_dt_format_text)
 {
     bool first_member_flag = true;
     $foreach $field : $Type::members:
@@ -56,7 +56,7 @@ macro void @write_the_json_members($Type, DString* out, #value)
                     out.append(*#value.$field);
                 }
             $else
-                String dt_format_text = "";
+                String dt_format_text = inherited_dt_format_text;
                 $if $field.has_tag("json_dt_format"):
                     dt_format_text = $field.get_tag("json_dt_format");
                 $endif
@@ -162,7 +162,7 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                     append_the_json_stamp(out, value.date_time, dt_format_text);
                 $default:
                     out.append("{");
-                    @write_the_json_members(Value, out, &value);
+                    @write_the_json_members(Value, out, &value, dt_format_text);
                     out.append("}");
             $endswitch
         $case ANY:
@@ -321,6 +321,17 @@ fn String the_real_number_wire_text(double real_number_value)
 
 fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_format_text)
 {
+    if (dt_format_text == "time")
+    {
+        if (stamp_value.year == 1970 && stamp_value.month == Month.JANUARY && stamp_value.day == 2
+            && stamp_value.hour == 0 && stamp_value.min == 0)
+        {
+            append_the_json_string(out, "24:00");
+            return;
+        }
+        append_the_json_string(out, string::tformat("%02d:%02d", (int)stamp_value.hour, (int)stamp_value.min));
+        return;
+    }
     if (dt_format_text == "date")
     {
         append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.DATEONLY));
