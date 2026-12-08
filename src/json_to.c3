@@ -21,25 +21,25 @@ const String[32] JSON_ESCAPE_TEXTS = {
     "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007", "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f", "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017", "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
 };
 
-macro String toJson(Value* value) <Value>
+macro String to_json(Value* value) <Value>
 {
     DString out = dstring::temp();
-    writeTheJsonValue{Value}(&out, *value, "");
+    write_the_json_value{Value}(&out, *value, "");
     return out.str_view();
 }
 
-macro String @theWireKeyOfTheMember($field)
+macro String @the_wire_key_of_the_member($field)
 {
-    String wireKeyText = $field.name;
+    String wire_key_text = $field.name;
     $if $field.has_tag("json_name"):
-        wireKeyText = $field.get_tag("json_name");
+        wire_key_text = $field.get_tag("json_name");
     $endif
-    return wireKeyText;
+    return wire_key_text;
 }
 
-macro void @writeTheJsonMembers($Type, DString* out, #value)
+macro void @write_the_json_members($Type, DString* out, #value)
 {
-    bool firstMemberFlag = true;
+    bool first_member_flag = true;
     $foreach $field : $Type::members:
     {
         $if !$field.has_tag("json_skip"):
@@ -47,28 +47,28 @@ macro void @writeTheJsonMembers($Type, DString* out, #value)
             $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_raw"):
                 if (#value.$field == null)
                 {
-                    writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
+                    write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
                     out.append("null");
                 }
                 else if ((*#value.$field).len > 0)
                 {
-                    writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
+                    write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
                     out.append(*#value.$field);
                 }
             $else
-                String dtFormatText = "";
+                String dt_format_text = "";
                 $if $field.has_tag("json_dt_format"):
-                    dtFormatText = $field.get_tag("json_dt_format");
+                    dt_format_text = $field.get_tag("json_dt_format");
                 $endif
                 $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_omit_null"):
                     if (#value.$field != null)
                     {
-                        writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
-                        writeTheJsonValue{$FieldType}(out, #value.$field, dtFormatText);
+                        write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                        write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
                     }
                 $else
-                    writeTheJsonMemberHead(out, @theWireKeyOfTheMember($field), &firstMemberFlag);
-                    writeTheJsonValue{$FieldType}(out, #value.$field, dtFormatText);
+                    write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                    write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
                 $endif
             $endif
         $endif
@@ -88,101 +88,119 @@ macro bool has_json_encode($Ty) @const
     return false;
 }
 
-fn void writeTheJsonValue(DString* out, Value value, String dtFormatText) <Value>
+enum StructJsonKind : int
 {
+	STRUCT_JSON_LIST,
+	STRUCT_JSON_MAP,
+	STRUCT_JSON_DATETIME,
+	STRUCT_JSON_TZDATETIME,
+	STRUCT_JSON_DOCUMENT,
+}
+
+macro StructJsonKind the_struct_json_kind($Ty) @const
+{
+	$if $Ty::is_generic(List):
+		return STRUCT_JSON_LIST;
+	$endif
+	$if $Ty::is_generic(HashMap) || $Ty::is_generic(SortedMap):
+		return STRUCT_JSON_MAP;
+	$endif
+	$if $Ty == DateTime:
+		return STRUCT_JSON_DATETIME;
+	$endif
+	$if $Ty == TzDateTime:
+		return STRUCT_JSON_TZDATETIME;
+	$endif
+	return STRUCT_JSON_DOCUMENT;
+}
+
+fn void write_the_json_value(DString* out, Value value, String dt_format_text) <Value>
+{
+    (void)dt_format_text;
     $if has_json_encode(Value):
         Object* encoded = value.encode();
-        writeTheDocumentValue(out, encoded, false);
+        write_the_document_value(out, encoded, false);
         return;
     $endif
     $switch Value::kind:
         $case CONSTDEF:
         $case TYPEDEF:
             $if Value == String:
-                appendTheJsonString(out, value);
+                append_the_json_string(out, value);
             $else
                 var $Inner = Value::inner;
-                writeTheJsonValue{$Inner}(out, ($Inner)value, dtFormatText);
+                write_the_json_value{$Inner}(out, ($Inner)value, dt_format_text);
             $endif
         $case SIGNED_INT:
         $case UNSIGNED_INT:
             out.appendf("%d", value);
         $case FLOAT:
-            out.append(theRealNumberWireText((double)value));
+            out.append(the_real_number_wire_text((double)value));
         $case BOOL:
             out.append(value ? "true" : "false");
         $case ENUM:
-            appendTheJsonString(out, value.wire);
+            append_the_json_string(out, value.wire);
         $case STRUCT:
-            $if Value::is_generic(List):
-                var $Element = Value::generic_args[0];
-                out.append("[");
-                foreach (elementIndex, elementValue : value.array_view())
-                {
-                    if (elementIndex > 0)
+            $switch the_struct_json_kind(Value):
+                $case STRUCT_JSON_LIST:
+                    var $Element = Value::generic_args[0];
+                    out.append("[");
+                    foreach (element_index, element_value : value.array_view())
                     {
-                        out.append(",");
+                        if (element_index > 0)
+                        {
+                            out.append(",");
+                        }
+                        write_the_json_value{$Element}(out, element_value, dt_format_text);
                     }
-                    writeTheJsonValue{$Element}(out, elementValue, dtFormatText);
-                }
-                out.append("]");
-            $else
-                $if Value::is_generic(HashMap):
-                    writeTheJsonValueMap{Value}(out, &value, dtFormatText);
-                $else
-                    $if Value::is_generic(SortedMap):
-                        writeTheJsonValueMap{Value}(out, &value, dtFormatText);
-                    $else
-                        $if Value == DateTime:
-                            appendTheJsonStamp(out, value, dtFormatText);
-                        $else
-                            $if Value == TzDateTime:
-                                appendTheJsonStamp(out, value.date_time, dtFormatText);
-                            $else
-                                out.append("{");
-                                @writeTheJsonMembers(Value, out, &value);
-                                out.append("}");
-                            $endif
-                        $endif
-                    $endif
-                $endif
-            $endif
+                    out.append("]");
+                $case STRUCT_JSON_MAP:
+                    write_the_json_value_map{Value}(out, &value, dt_format_text);
+                $case STRUCT_JSON_DATETIME:
+                    append_the_json_stamp(out, value, dt_format_text);
+                $case STRUCT_JSON_TZDATETIME:
+                    append_the_json_stamp(out, value.date_time, dt_format_text);
+                $default:
+                    out.append("{");
+                    @write_the_json_members(Value, out, &value);
+                    out.append("}");
+            $endswitch
         $case ANY:
             if (value.ptr == null)
             {
                 out.append("null");
                 return;
             }
-            double anyNumberSample = 0.0;
-            String anyTextSample = "";
-            bool anyBooleanSample = false;
-            long[] anyListSample = {};
-            if (value.type == @typeid(anyNumberSample))
+            double any_number_sample = 0.0;
+            String any_text_sample = "";
+            bool any_boolean_sample = false;
+            long[] any_list_sample = {};
+            if (value.type == @typeid(any_number_sample))
             {
-                out.append(theRealNumberWireText(*(double*)value.ptr));
+                out.append(the_real_number_wire_text(*(double*)value.ptr));
                 return;
             }
-            if (value.type == @typeid(anyTextSample))
+            if (value.type == @typeid(any_text_sample))
             {
-                appendTheJsonString(out, *(String*)value.ptr);
+                append_the_json_string(out, *(String*)value.ptr);
                 return;
             }
-            if (value.type == @typeid(anyBooleanSample))
+            if (value.type == @typeid(any_boolean_sample))
             {
                 out.append(*(bool*)value.ptr ? "true" : "false");
                 return;
             }
-            if (value.type == @typeid(anyListSample))
+            if (value.type == @typeid(any_list_sample))
             {
-                long[]* anyNumbers = (long[]*)value.ptr;
+                long[]* any_numbers = (long[]*)value.ptr;
                 out.append("[");
-                foreach (anyNumberIndex, anyNumberValue : *anyNumbers)
+                foreach (any_number_index, any_number_value : *any_numbers)
                 {
-                    if (anyNumberIndex > 0)
+                    if (any_number_index > 0)
                     {
                         out.append(",");
                     }
-                    out.appendf("%d", anyNumberValue);
+                    out.appendf("%d", any_number_value);
                 }
                 out.append("]");
                 return;
@@ -196,21 +214,21 @@ fn void writeTheJsonValue(DString* out, Value value, String dtFormatText) <Value
             }
             var $Pointee = Value::inner;
             $if $Pointee == Object:
-                writeTheDocumentValue(out, value, false);
+                write_the_document_value(out, value, false);
             $else
-                writeTheJsonValue{$Pointee}(out, *value, dtFormatText);
+                write_the_json_value{$Pointee}(out, *value, dt_format_text);
             $endif
         $case SLICE:
         $case ARRAY:
             var $Element = Value::inner;
             out.append("[");
-            foreach (elementIndex, elementValue : value)
+            foreach (element_index, element_value : value)
             {
-                if (elementIndex > 0)
+                if (element_index > 0)
                 {
                     out.append(",");
                 }
-                writeTheJsonValue{$Element}(out, elementValue, dtFormatText);
+                write_the_json_value{$Element}(out, element_value, dt_format_text);
             }
             out.append("]");
         $default:
@@ -218,7 +236,7 @@ fn void writeTheJsonValue(DString* out, Value value, String dtFormatText) <Value
     $endswitch
 }
 
-fn void writeTheJsonValueMap(DString* out, Map* map, String dtFormatText) <Map>
+fn void write_the_json_value_map(DString* out, Map* map, String dt_format_text) <Map>
 {
     $if Map::is_generic(HashMap) || Map::is_generic(SortedMap):
         var $Key = Map::generic_args[0];
@@ -227,103 +245,103 @@ fn void writeTheJsonValueMap(DString* out, Map* map, String dtFormatText) <Map>
         $endif
         var $Mapped = Map::generic_args[1];
         out.append("{");
-        bool firstEntryFlag = true;
+        bool first_entry_flag = true;
         var entries @safeinfer = map.iter();
         foreach (entry : entries)
         {
-            if (!firstEntryFlag)
+            if (!first_entry_flag)
             {
                 out.append(",");
             }
-            firstEntryFlag = false;
-            appendTheJsonString(out, entry.key);
+            first_entry_flag = false;
+            append_the_json_string(out, entry.key);
             out.append(":");
-            writeTheJsonValue{$Mapped}(out, entry.value, dtFormatText);
+            write_the_json_value{$Mapped}(out, entry.value, dt_format_text);
         }
         out.append("}");
     $endif
 }
 
-fn void writeTheJsonMemberHead(DString* out, String wireKeyText, bool* firstMemberFlag)
+fn void write_the_json_member_head(DString* out, String wire_key_text, bool* first_member_flag)
 {
-    if (!*firstMemberFlag)
+    if (!*first_member_flag)
     {
         out.append(",");
     }
-    *firstMemberFlag = false;
-    appendTheJsonString(out, wireKeyText);
+    *first_member_flag = false;
+    append_the_json_string(out, wire_key_text);
     out.append(":");
 }
 
-fn void appendTheJsonString(DString* out, String text)
+fn void append_the_json_string(DString* out, String text)
 {
     out.append("\"");
-    appendTheEscapedJsonText(out, text);
+    append_the_escaped_json_text(out, text);
     out.append("\"");
 }
 
-fn void appendTheEscapedJsonText(DString* out, String text)
+fn void append_the_escaped_json_text(DString* out, String text)
 {
-    sz runStartIndex = 0;
-    foreach (byteIndex, singleByte : text)
+    sz run_start_index = 0;
+    foreach (byte_index, single_byte : text)
     {
-        if (singleByte != '"' && singleByte != '\\' && singleByte >= 0x20)
+        if (single_byte != '"' && single_byte != '\\' && single_byte >= 0x20)
         {
             continue;
         }
-        if (byteIndex > runStartIndex)
+        if (byte_index > run_start_index)
         {
-            out.append(text[runStartIndex:byteIndex - runStartIndex]);
+            out.append(text[run_start_index:byte_index - run_start_index]);
         }
-        switch (singleByte)
+        switch (single_byte)
         {
             case '"':
                 out.append("\\\"");
             case '\\':
                 out.append("\\\\");
             default:
-                out.append(JSON_ESCAPE_TEXTS[singleByte]);
+                out.append(JSON_ESCAPE_TEXTS[single_byte]);
         }
-        runStartIndex = byteIndex + 1;
+        run_start_index = byte_index + 1;
     }
-    if (text.len > runStartIndex)
+    if (text.len > run_start_index)
     {
-        out.append(text[runStartIndex:text.len - runStartIndex]);
+        out.append(text[run_start_index:text.len - run_start_index]);
     }
 }
 
-fn String theRealNumberWireText(double realNumberValue)
+fn String the_real_number_wire_text(double real_number_value)
 {
-    if (!math::is_finite(realNumberValue))
+    if (!math::is_finite(real_number_value))
     {
         return "null";
     }
-    return string::tformat("%.17g", realNumberValue);
+    return string::tformat("%.17g", real_number_value);
 }
 
-fn void appendTheJsonStamp(DString* out, DateTime stampValue, String dtFormatText)
+fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_format_text)
 {
-    if (dtFormatText == "date")
+    if (dt_format_text == "date")
     {
-        appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.DATEONLY));
+        append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.DATEONLY));
         return;
     }
-    if (dtFormatText == "seconds")
+    if (dt_format_text == "seconds")
     {
-        appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.RFC3339));
+        append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339));
         return;
     }
-    if (dtFormatText == "minutes")
+    if (dt_format_text == "minutes")
     {
-        appendTheJsonString(out, string::tformat("%04d-%02d-%02d %02d:%02d",
-            stampValue.year, stampValue.month.ordinal + 1, (int)stampValue.day, (int)stampValue.hour, (int)stampValue.min));
+        append_the_json_string(out, string::tformat("%04d-%02d-%02d %02d:%02d",
+            stamp_value.year, stamp_value.month.ordinal + 1, (int)stamp_value.day, (int)stamp_value.hour, (int)stamp_value.min));
         return;
     }
-    if (stampValue.usec < 0)
+    if (stamp_value.usec < 0)
     {
         // std::time keeps a negative sub-second remainder for pre-epoch instants,
         // while the wire spelling has no sign slot: fold it as the old emitter did.
-        stampValue.usec += 1000000;
+        stamp_value.usec += 1000000;
     }
-    appendTheJsonString(out, stampValue.format(tmem, DateTimeFormat.RFC3339MS));
+    append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339MS));
 }
