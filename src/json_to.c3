@@ -339,8 +339,6 @@ fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_form
     }
     if (stamp_value.usec < 0)
     {
-        // std::time keeps a negative sub-second remainder for pre-epoch instants,
-        // while the wire spelling has no sign slot: fold it as the old emitter did.
         stamp_value.usec += 1000000;
     }
     append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339MS));

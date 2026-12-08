@@ -14,11 +14,6 @@ const sz JSON_MAXIMUM_NESTING_DEPTH = 127;
 const long JSON_ONE_DAY_IN_SECONDS  = 86400;
 const long JSON_ONE_HOUR_IN_SECONDS = 3600;
 
-// A type with a `json_decode(Object*)` method binds from its JSON node through
-// that method — the native typed representation of a value the wire spells
-// another way (a clock "HH:MM" becomes typed minutes, never a String field).
-// The codec method carries the json prefix so it can never collide with
-// another contract's same-named method (sql_c3's Scannable decode(ZString)).
 macro bool has_json_codec($Ty) @const
 {
 	$if $Ty::kind == TypeKind.STRUCT || $Ty::kind == TypeKind.TYPEDEF:
@@ -88,15 +83,7 @@ fn Object* without_keys(Object* document, String[] removed_key_texts)
 	Object* redacted_document = object::new_obj(tmem);
 	document.@each_entry(; String key_text, Object* member_value)
 	{
-		bool remove_the_member_flag = false;
-		foreach (removed_key_text : removed_key_texts)
-		{
-			if (removed_key_text == key_text)
-			{
-				remove_the_member_flag = true;
-			}
-		}
-		if (!remove_the_member_flag)
+		if (!array::contains(removed_key_texts, key_text))
 		{
 			redacted_document.set(key_text, member_value);
 		}
@@ -648,15 +635,6 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 	return true;
 }
 
-// The booking wire's day-first spelling: `dd/MM/yyyy` followed by `HH:MM[:SS]`,
-// one optional trailing `Z`, no fraction and no offset. The digit widths, the
-// range checks and the refusal set are the frozen booking grammar's own walk,
-// so the text binds straight to a DateTime/TzDateTime instead of travelling as
-// a String: the day and the month take 1..2 digits, the year 4, blanks are
-// allowed before every number, the month and the day are checked against the
-// real month length, hour 23 and minute 59 are the ceilings, second 60 folds
-// onto 59, and the whole text must be consumed after one trailing `Z`. The
-// instant is UTC.
 fn sz skip_the_day_first_stamp_blanks(String stamp_text, sz cursor_index)
 {
 	sz skipped_index = cursor_index;
