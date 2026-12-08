@@ -34,7 +34,7 @@ macro bool has_json_codec($Ty) @const
 macro Value? from_json(String json_text) <Value>
 {
 	Object*? document = parse_document(json_text);
-	if (@catch(document))
+	if (catch document)
 	{
 		return JSON_BODY_REFUSED~;
 	}
@@ -42,12 +42,12 @@ macro Value? from_json(String json_text) <Value>
 	$if Value::kind == TypeKind.STRUCT && !Value::is_generic(
 		List
 	) && !Value::is_generic(HashMap) && !Value::is_generic(SortedMap) && Value != Object && !has_json_codec(Value):
-		if (!(document!!).is_map())
+		if (!document.is_map())
 		{
 			return JSON_BODY_REFUSED~;
 		}
 	$endif
-	bind_the_json_value{Value}(document!!, &bound_value)!;
+	bind_the_json_value{Value}(document, &bound_value)!;
 	return bound_value;
 }
 
@@ -74,12 +74,12 @@ fn bool check_if_the_text_is_a_json_value(String json_text)
 fn String? canonicalize(String json_text)
 {
 	Object*? document = parse_document(json_text);
-	if (@catch(document))
+	if (catch document)
 	{
 		return JSON_BODY_REFUSED~;
 	}
 	DString out = dstring::temp();
-	write_the_document_value(&out, document!!, true);
+	write_the_document_value(&out, document, true);
 	return out.str_view();
 }
 
@@ -215,7 +215,15 @@ fn void write_the_document_value(DString* out, Object* node, bool sort_keys_flag
 			}
 			append_the_json_string(out, key_text);
 			out.append(":");
-			write_the_document_value(out, node.get(key_text)!!, sort_keys_flag);
+			Object*? member_value = node.get(key_text);
+			if (catch member_value)
+			{
+				out.append("null");
+			}
+			else
+			{
+				write_the_document_value(out, member_value, sort_keys_flag);
+			}
 		}
 	}
 	else
@@ -241,20 +249,19 @@ macro void? @bind_the_json_members($Type, Object* node, #slot)
 	$foreach $field : $Type::members:
 		{
 			$if !$field.has_tag("json_skip"):
-				Object*? found_value = node.get(@the_wire_key_of_the_member($field));
-				if (!@catch(found_value))
+				if (try Object* found_value = node.get(@the_wire_key_of_the_member($field)))
 				{
 					$if $field.has_tag("json_raw"):
-						if (!found_value!!.is_null())
+						if (!found_value.is_null())
 						{
-							Object* raw_node      = found_value!!;
+							Object* raw_node      = found_value;
 							String* raw_text_slot = alloc::new(tmem, String);
 							*raw_text_slot = to_json{Object*}(&raw_node);
 							String** raw_slot = &#slot.$field;
 							*raw_slot = raw_text_slot;
 						}
 					$else
-						bind_the_json_value{$field.type}(found_value!!, &#slot.$field)!;
+						bind_the_json_value{$field.type}(found_value, &#slot.$field)!;
 					$endif
 				}
 			$endif
@@ -310,7 +317,12 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 			{
 				return JSON_FIELD_NOT_FOUND~;
 			}
-			*slot = Slot::lookup_field(wire, node.s) ?? JSON_FIELD_NOT_FOUND~!;
+			Slot? matched_enum = Slot::lookup_field(wire, node.s);
+			if (catch matched_enum)
+			{
+				return JSON_FIELD_NOT_FOUND~;
+			}
+			*slot = matched_enum;
 		$case STRUCT:
 			$if Slot::is_generic(List):
 				bind_the_json_value_list{Slot}(node, slot)!;
