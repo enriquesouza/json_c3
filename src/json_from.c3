@@ -256,11 +256,19 @@ macro void? @bind_the_json_members($Type, Object* node, #slot)
 					$if $field.has_tag("json_raw"):
 						if (!found_value.is_null())
 						{
-							Object* raw_node      = found_value;
-							String* raw_text_slot = alloc::new(tmem, String);
-							*raw_text_slot = to_json{Object*}(&raw_node);
-							String** raw_slot = &#slot.$field;
-							*raw_slot = raw_text_slot;
+							Object* raw_node = found_value;
+							String raw_text  = to_json{Object*}(&raw_node);
+							var $FieldType = $field.type;
+							$if $FieldType::is_generic(Maybe):
+								Maybe{String}* raw_maybe_slot = &#slot.$field;
+								raw_maybe_slot.value      = raw_text;
+								raw_maybe_slot.has_value  = true;
+							$else
+								String* raw_text_slot = alloc::new(tmem, String);
+								*raw_text_slot = raw_text;
+								String** raw_slot = &#slot.$field;
+								*raw_slot = raw_text_slot;
+							$endif
 						}
 					$else
 						bind_the_json_value{$field.type}(found_value, &#slot.$field)!;
@@ -269,6 +277,19 @@ macro void? @bind_the_json_members($Type, Object* node, #slot)
 			$endif
 		}
 	$endforeach
+}
+
+fn void? bind_the_json_maybe(Object* node, MaybeSlot* slot)<MaybeSlot>
+{
+	if (node.is_null())
+	{
+		slot.has_value = false;
+		slot.value = {};
+		return;
+	}
+	var $Inner = MaybeSlot::generic_args[0];
+	bind_the_json_value{$Inner}(node, &slot.value)!;
+	slot.has_value = true;
 }
 
 fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
@@ -326,10 +347,14 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 			}
 			*slot = matched_enum;
 		$case STRUCT:
+			$if Slot::is_generic(Maybe):
+				bind_the_json_maybe{Slot}(node, slot)!;
+			$else
 			$if Slot::is_generic(List):
 				bind_the_json_value_list{Slot}(node, slot)!;
 			$else
 				bind_the_json_value_structure{Slot}(node, slot)!;
+			$endif
 			$endif
 			return;
 		$case ANY:

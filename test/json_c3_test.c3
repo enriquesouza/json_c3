@@ -56,11 +56,35 @@ struct ThePresenceDto
 	String* result @JsonRaw;
 }
 
+struct TheMaybeDto
+{
+	String title_text;
+	Maybe{String} note_text;
+	Maybe{double} nightly_price;
+	Maybe{long} view_count;
+	Maybe{DateTime} deleted_at_stamp;
+	Maybe{String[]} photo_url_texts;
+}
+
+struct TheMaybeTagsDto
+{
+	Maybe{double} miles @JsonOmitNull;
+	Maybe{String} result @JsonRaw;
+}
+
 alias TheBookingList = List{TheBookingDto};
 
 const String THE_LISTING_WIRE_TEXT = "{\"title_text\":\"Casa Azul\",\"room_count\":3,\"nightly_price\":450.5,\"is_active_flag\":true,\"note_text\":null,\"location\":{\"city_text\":\"Florianopolis\",\"zip_number\":88015},\"photo_url_texts\":[\"a.jpg\",\"b.jpg\"],\"contract_id\":\"CT-12\",\"view_count\":12}";
 
 const String THE_STAMPED_WIRE_TEXT = "{\"name_text\":\"Reserva\",\"created_at_stamp\":\"1970-01-01T00:00:00.000000Z\",\"updated_at_stamp\":\"1970-01-01T00:00:00.999999Z\",\"minute_stamp\":\"2024-02-29 12:30\",\"deleted_at_stamp\":null}";
+
+const String THE_MAYBE_WIRE_TEXT = "{\"title_text\":\"Casa Verde\",\"note_text\":\"vista para o mar\",\"nightly_price\":320.5,\"view_count\":7,\"deleted_at_stamp\":\"2024-02-29T12:30:00.000000Z\",\"photo_url_texts\":[\"c.jpg\"]}";
+
+const String THE_MAYBE_NULLS_WIRE_TEXT = "{\"title_text\":\"Casa Verde\",\"note_text\":null,\"nightly_price\":null,\"view_count\":null,\"deleted_at_stamp\":null,\"photo_url_texts\":null}";
+
+const String THE_MAYBE_TAGS_PRESENT_WIRE_TEXT = "{\"miles\":18.5,\"result\":{\"inner\":42}}";
+
+const String THE_MAYBE_TAGS_ABSENT_WIRE_TEXT = "{\"result\":null}";
 
 const long LEAP_STAMP_MICROSECONDS = 1709209845123456;
 
@@ -875,5 +899,68 @@ fn void test_date_only_format_renders_the_civil_day() @test
 		assert(@ok(
 			back
 		) && back!!.day.time == (Time)1772409600000000, "a date-only text binds back to the same midnight");
+	};
+}
+fn void pins_the_maybe_members_write_values_and_nulls() @test
+{
+	@pool()
+	{
+		String[1] photos_storage = { "c.jpg" };
+		DateTime deleted_stamp = { .year = 2024, .month = Month.FEBRUARY, .day = 29, .hour = 12, .min = 30 };
+		TheMaybeDto filled = {
+			.title_text = "Casa Verde",
+			.note_text = { .value = "vista para o mar", .has_value = true },
+			.nightly_price = { .value = 320.5, .has_value = true },
+			.view_count = { .value = 7, .has_value = true },
+			.deleted_at_stamp = { .value = deleted_stamp, .has_value = true },
+			.photo_url_texts = { .value = photos_storage[..], .has_value = true },
+		};
+		String filled_json = to_json{TheMaybeDto}(&filled);
+		assert(filled_json == THE_MAYBE_WIRE_TEXT, "the filled maybe members render the golden, got %s", filled_json);
+
+		TheMaybeDto cleared = { .title_text = "Casa Verde" };
+		String cleared_json = to_json{TheMaybeDto}(&cleared);
+		assert(cleared_json == THE_MAYBE_NULLS_WIRE_TEXT, "the absent maybe members render null, got %s", cleared_json);
+	};
+}
+
+fn void pins_the_maybe_round_trip_is_byte_exact() @test
+{
+	@pool()
+	{
+		TheMaybeDto bound_dto = bind_or_stop{TheMaybeDto}(THE_MAYBE_WIRE_TEXT);
+		assert(to_json{TheMaybeDto}(&bound_dto) == THE_MAYBE_WIRE_TEXT, "the maybe round trip is byte-exact");
+		assert(bound_dto.note_text.has_value, "the present string stays present");
+		assert(bound_dto.view_count.value == 7, "the present long binds the value");
+
+		TheMaybeDto nulls_dto = bind_or_stop{TheMaybeDto}(THE_MAYBE_NULLS_WIRE_TEXT);
+		assert(to_json{TheMaybeDto}(&nulls_dto) == THE_MAYBE_NULLS_WIRE_TEXT, "the null round trip is byte-exact");
+		assert(!nulls_dto.note_text.has_value, "an explicit null clears the slot");
+		assert(!nulls_dto.deleted_at_stamp.has_value, "an explicit null clears the stamp");
+
+		TheMaybeDto absent_dto = bind_or_stop{TheMaybeDto}("{\"title_text\":\"Casa Verde\"}");
+		assert(!absent_dto.nightly_price.has_value, "an absent key leaves the slot absent");
+		assert(!absent_dto.photo_url_texts.has_value, "an absent key leaves the slice absent");
+	};
+}
+
+fn void pins_the_maybe_tags_walk_the_same_wire() @test
+{
+	@pool()
+	{
+		TheMaybeTagsDto present = {
+			.miles = { .value = 18.5, .has_value = true },
+			.result = { .value = "{\"inner\":42}", .has_value = true },
+		};
+		String present_json = to_json{TheMaybeTagsDto}(&present);
+		assert(present_json == THE_MAYBE_TAGS_PRESENT_WIRE_TEXT, "the maybe tags render the golden, got %s", present_json);
+
+		TheMaybeTagsDto absent = { };
+		String absent_json = to_json{TheMaybeTagsDto}(&absent);
+		assert(absent_json == THE_MAYBE_TAGS_ABSENT_WIRE_TEXT, "the absent maybe tags vanish, got %s", absent_json);
+
+		TheMaybeTagsDto bound_tags = bind_or_stop{TheMaybeTagsDto}(THE_MAYBE_TAGS_PRESENT_WIRE_TEXT);
+		assert(bound_tags.miles.value == 18.5, "the tagged maybe binds the number");
+		assert(bound_tags.result.has_value, "the tagged maybe binds the raw text");
 	};
 }

@@ -44,6 +44,18 @@ macro void @write_the_json_members($Type, DString* out, #value, String inherited
     {
         $if !$field.has_tag("json_skip"):
             var $FieldType = $field.type;
+            $if $FieldType::is_generic(Maybe) && $field.has_tag("json_raw"):
+                if (!#value.$field.has_value)
+                {
+                    write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                    out.append("null");
+                }
+                else if (#value.$field.value.len > 0)
+                {
+                    write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                    out.append(#value.$field.value);
+                }
+            $else
             $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_raw"):
                 if (#value.$field == null)
                 {
@@ -60,16 +72,25 @@ macro void @write_the_json_members($Type, DString* out, #value, String inherited
                 $if $field.has_tag("json_dt_format"):
                     dt_format_text = $field.get_tag("json_dt_format");
                 $endif
-                $if $FieldType::kind == TypeKind.POINTER && $field.has_tag("json_omit_null"):
-                    if (#value.$field != null)
-                    {
-                        write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
-                        write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
-                    }
+                $if ($FieldType::kind == TypeKind.POINTER || $FieldType::is_generic(Maybe)) && $field.has_tag("json_omit_null"):
+                    $if $FieldType::is_generic(Maybe):
+                        if (#value.$field.has_value)
+                        {
+                            write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                            write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
+                        }
+                    $else
+                        if (#value.$field != null)
+                        {
+                            write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
+                            write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
+                        }
+                    $endif
                 $else
                     write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
                     write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
                 $endif
+            $endif
             $endif
         $endif
     }
@@ -95,6 +116,7 @@ enum StructJsonKind : int
 	STRUCT_JSON_DATETIME,
 	STRUCT_JSON_TZDATETIME,
 	STRUCT_JSON_DOCUMENT,
+	STRUCT_JSON_MAYBE,
 }
 
 macro StructJsonKind the_struct_json_kind($Ty) @const
@@ -110,6 +132,9 @@ macro StructJsonKind the_struct_json_kind($Ty) @const
 	$endif
 	$if $Ty == TzDateTime:
 		return STRUCT_JSON_TZDATETIME;
+	$endif
+	$if $Ty::is_generic(Maybe):
+		return STRUCT_JSON_MAYBE;
 	$endif
 	return STRUCT_JSON_DOCUMENT;
 }
@@ -160,6 +185,16 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                     append_the_json_stamp(out, value, dt_format_text);
                 $case STRUCT_JSON_TZDATETIME:
                     append_the_json_stamp(out, value.date_time, dt_format_text);
+                $case STRUCT_JSON_MAYBE:
+                    var $MaybeInner = Value::generic_args[0];
+                    if (!value.has_value)
+                    {
+                        out.append("null");
+                    }
+                    else
+                    {
+                        write_the_json_value{$MaybeInner}(out, value.value, dt_format_text);
+                    }
                 $default:
                     out.append("{");
                     @write_the_json_members(Value, out, &value, dt_format_text);
