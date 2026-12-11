@@ -18,6 +18,7 @@ Pure stdlib — the parser is `std::encoding::json`, the DOM is `std::collection
 | `parseDocument(String text)` | `Object*?` — the strict DOM of any text (object, array or scalar root) |
 | `canonicalize(String text)` | `String?` — the same document compact, every object's keys sorted bytewise |
 | `withoutKeys(Object* document, String[] keys)` | `Object*` — the document without the named keys |
+| `find_the_first_absent_field(Object* document, String[] required_fields, String* out_absent_field)` | `bool` — the first required key the document lacks, in the caller's order; an explicit `null` counts as present |
 | `checkIfTheTextIsAJsonValue(String text)` | `bool` — the parse gate |
 
 Faults: `JSON_BODY_REFUSED` (a parse: malformed, past the depth law) and `JSON_FIELD_NOT_FOUND` (a bind: the payload's kind is not the member's kind).

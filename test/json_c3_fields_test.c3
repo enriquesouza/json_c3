@@ -22,5 +22,12 @@ fn void pins_the_first_absent_field_walk() @test
 			unreachable("the null document parses");
 		}
 		assert(!find_the_first_absent_field(null_document, { "listing_id" }, &absent_field), "the explicit null counts as present");
+		Object*? array_document = parse_document("[1,2]");
+		if (catch array_document)
+		{
+			unreachable("the array parses");
+		}
+		assert(find_the_first_absent_field(array_document, { "listing_id" }, &absent_field), "a non-object document lacks every required field");
+		assert(absent_field == "listing_id", "the non-object walk names the first required field");
 	};
 }

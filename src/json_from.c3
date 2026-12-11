@@ -78,7 +78,7 @@ fn bool find_the_first_absent_field(Object* document, String[] required_fields, 
 		{
 			continue;
 		}
-		if (try document.get(field))
+		if (document.has_key(field))
 		{
 			continue;
 		}
