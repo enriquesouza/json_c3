@@ -964,3 +964,93 @@ fn void pins_the_maybe_tags_walk_the_same_wire() @test
 		assert(bound_tags.result.has_value, "the tagged maybe binds the raw text");
 	};
 }
+
+struct TheRangeDto
+{
+	int room_count;
+	uint view_count;
+	short floor_count;
+	ushort gate_count;
+	int[2] window_numbers;
+	List{int} extra_numbers;
+	Maybe{int} late_count;
+	Maybe{uint} bonus_count;
+}
+
+fn void pins_the_out_of_range_whole_numbers_refuse() @test
+{
+	@pool()
+	{
+		assert(@catch(
+			from_json{TheRangeDto}("{\"room_count\":4294967298}")
+		) == JSON_FIELD_NOT_FOUND, "a whole number past the int slot refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"room_count\":2147483648}")
+		) == JSON_FIELD_NOT_FOUND, "int max plus one refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"room_count\":-2147483649}")
+		) == JSON_FIELD_NOT_FOUND, "int min minus one refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"view_count\":-1}")
+		) == JSON_FIELD_NOT_FOUND, "a negative whole number refuses on the unsigned slot");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"view_count\":4294967296}")
+		) == JSON_FIELD_NOT_FOUND, "uint max plus one refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"floor_count\":32768}")
+		) == JSON_FIELD_NOT_FOUND, "a whole number past the short slot refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"gate_count\":65536}")
+		) == JSON_FIELD_NOT_FOUND, "a whole number past the ushort slot refuses");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"window_numbers\":[1,2147483648]}")
+		) == JSON_FIELD_NOT_FOUND, "an out-of-range element refuses inside the fixed array");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"extra_numbers\":[2147483648]}")
+		) == JSON_FIELD_NOT_FOUND, "an out-of-range element refuses inside the list");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"late_count\":2147483648}")
+		) == JSON_FIELD_NOT_FOUND, "an out-of-range value refuses inside the maybe");
+		assert(@catch(
+			from_json{TheRangeDto}("{\"bonus_count\":4294967296}")
+		) == JSON_FIELD_NOT_FOUND, "an out-of-range unsigned value refuses inside the maybe");
+		assert(@catch(
+			from_json{int[]}("[2147483648]")
+		) == JSON_FIELD_NOT_FOUND, "an out-of-range element refuses inside the slice");
+		TheRangeDto bound_dto = bind_or_stop{TheRangeDto}(
+			"{\"room_count\":2147483647,\"view_count\":4294967295,\"floor_count\":32767,\"gate_count\":65535,\"window_numbers\":[2147483647,-2147483648],\"extra_numbers\":[2147483646],\"late_count\":-2147483648,\"bonus_count\":4294967295}"
+		);
+		assert(bound_dto.room_count == 2147483647, "int max binds");
+		assert(bound_dto.view_count == 4294967295, "uint max binds");
+		assert(bound_dto.floor_count == 32767 && bound_dto.gate_count == 65535, "the narrow slots bind their maxima");
+		assert(bound_dto.window_numbers[0] == 2147483647
+			&& bound_dto.window_numbers[1] == -2147483648, "the fixed array binds the int extremes");
+		assert(bound_dto.extra_numbers.len() == 1
+			&& bound_dto.extra_numbers[0] == 2147483646, "the list binds an in-range element");
+		assert(bound_dto.late_count.value == -2147483648, "int min binds inside the maybe");
+		assert(bound_dto.bonus_count.value == 4294967295, "uint max binds inside the maybe");
+		int[] bound_view = bind_or_stop{int[]}("[2147483647]");
+		assert(bound_view.len == 1 && bound_view[0] == 2147483647, "the slice binds an in-range element");
+	};
+}
+
+fn void pins_the_stamp_range_laws_refuse() @test
+{
+	@pool()
+	{
+		assert(@catch(
+			from_json{TheStampedDto}("{\"created_at_stamp\":\"99999-01-01T00:00:00Z\"}")
+		) == JSON_FIELD_NOT_FOUND, "a five-digit year refuses");
+		assert(@catch(
+			from_json{TheStampedDto}("{\"created_at_stamp\":\"2024-02-29T12:00:00+25:00\"}")
+		) == JSON_FIELD_NOT_FOUND, "offset hour 25 refuses");
+		assert(@catch(
+			from_json{TheStampedDto}("{\"created_at_stamp\":\"2024-02-29T12:00:00+23:60\"}")
+		) == JSON_FIELD_NOT_FOUND, "offset minute 60 refuses");
+		TheStampedDto far_bound_dto = bind_or_stop{TheStampedDto}(
+			"{\"created_at_stamp\":\"9999-12-31T23:59:59+23:59\"}"
+		);
+		assert(far_bound_dto.created_at_stamp.time
+			== (Time)253402214459000000, "the maximum year and offset bind the pinned instant");
+	};
+}

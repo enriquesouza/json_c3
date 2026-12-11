@@ -341,13 +341,23 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 			{
 				return JSON_FIELD_NOT_FOUND~;
 			}
-			*slot = (Slot)node.i;
+			Slot narrowed_value = (Slot)node.i;
+			if ((long)narrowed_value != node.i)
+			{
+				return JSON_FIELD_NOT_FOUND~;
+			}
+			*slot = narrowed_value;
 		$case UNSIGNED_INT:
 			if (!node.is_int() || node.i < 0)
 			{
 				return JSON_FIELD_NOT_FOUND~;
 			}
-			*slot = (Slot)node.i;
+			Slot narrowed_value = (Slot)node.i;
+			if ((long)narrowed_value != node.i)
+			{
+				return JSON_FIELD_NOT_FOUND~;
+			}
+			*slot = narrowed_value;
 		$case FLOAT:
 			if (!node.is_float() && !node.is_int())
 			{
@@ -566,15 +576,52 @@ fn void? bind_the_json_pointer(Object* node, Slot* slot)<Slot>
 	$endif
 }
 
-fn long read_the_stamp_digits_at_the_cursor_index(String text, sz* cursor_index_pointer)
+const sz JSON_MAXIMUM_YEAR_DIGIT_COUNT    = 4;
+const long JSON_MAXIMUM_STAMP_FIELD_VALUE = 9223372036854775807;
+
+fn bool read_the_stamp_digits_at_the_cursor_index(String stamp_text, sz* cursor_index_pointer, long* out_field_value)
 {
 	long whole_number = 0;
-	while (*cursor_index_pointer < text.len && text[*cursor_index_pointer].is_digit())
+	while (*cursor_index_pointer < stamp_text.len && stamp_text[*cursor_index_pointer].is_digit())
 	{
-		whole_number = whole_number * 10 + (long)(text[*cursor_index_pointer] - '0');
+		long digit_value = (long)(stamp_text[*cursor_index_pointer] - '0');
+		if (whole_number > (JSON_MAXIMUM_STAMP_FIELD_VALUE - digit_value) / 10)
+		{
+			return false;
+		}
+		whole_number = whole_number * 10 + digit_value;
 		*cursor_index_pointer += 1;
 	}
-	return whole_number;
+	*out_field_value = whole_number;
+	return true;
+}
+
+fn bool read_the_year_stamp_digits_at_the_cursor_index(
+	String stamp_text,
+	sz* cursor_index_pointer,
+	long* out_year_value
+)
+{
+	sz year_start_index = *cursor_index_pointer;
+	if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, cursor_index_pointer, out_year_value))
+	{
+		return false;
+	}
+	return *cursor_index_pointer - year_start_index <= JSON_MAXIMUM_YEAR_DIGIT_COUNT;
+}
+
+fn bool read_the_year_stamp_field_and_separator(String stamp_text, sz* cursor_index_pointer, long* out_year_value)
+{
+	if (!read_the_year_stamp_digits_at_the_cursor_index(stamp_text, cursor_index_pointer, out_year_value))
+	{
+		return false;
+	}
+	if (*cursor_index_pointer >= stamp_text.len || stamp_text[*cursor_index_pointer] != '-')
+	{
+		return false;
+	}
+	*cursor_index_pointer += 1;
+	return true;
 }
 
 fn bool read_the_stamp_field_and_separator(
@@ -584,7 +631,10 @@ fn bool read_the_stamp_field_and_separator(
 	long* out_field_value
 )
 {
-	*out_field_value = read_the_stamp_digits_at_the_cursor_index(stamp_text, cursor_index_pointer);
+	if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, cursor_index_pointer, out_field_value))
+	{
+		return false;
+	}
 	if (*cursor_index_pointer >= stamp_text.len || stamp_text[*cursor_index_pointer] != field_separator_byte)
 	{
 		return false;
@@ -613,7 +663,7 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 	}
 	sz cursor_index = 0;
 	long year_value = 0;
-	if (!read_the_stamp_field_and_separator(stamp_text, &cursor_index, '-', &year_value))
+	if (!read_the_year_stamp_field_and_separator(stamp_text, &cursor_index, &year_value))
 	{
 		return false;
 	}
@@ -622,24 +672,37 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 	{
 		return false;
 	}
-	long day_value    = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+	long day_value    = 0;
 	long hour_value   = 0;
 	long minute_value = 0;
 	long second_value = 0;
+	if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &day_value))
+	{
+		return false;
+	}
 	if (cursor_index < stamp_text.len && (stamp_text[cursor_index] == 'T' || stamp_text[cursor_index] == ' '))
 	{
 		cursor_index += 1;
-		hour_value = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+		if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &hour_value))
+		{
+			return false;
+		}
 		if (cursor_index >= stamp_text.len || stamp_text[cursor_index] != ':')
 		{
 			return false;
 		}
 		cursor_index += 1;
-		minute_value = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+		if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &minute_value))
+		{
+			return false;
+		}
 		if (cursor_index < stamp_text.len && stamp_text[cursor_index] == ':')
 		{
 			cursor_index += 1;
-			second_value = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+			if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &second_value))
+			{
+				return false;
+			}
 		}
 	}
 	long fraction_microseconds = 0;
@@ -671,15 +734,26 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 	{
 		bool is_negative_offset_flag = stamp_text[cursor_index] == '-';
 		cursor_index += 1;
-		long offset_hours   = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+		long offset_hours   = 0;
 		long offset_minutes = 0;
+		if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &offset_hours))
+		{
+			return false;
+		}
 		if (cursor_index < stamp_text.len && stamp_text[cursor_index] == ':')
 		{
 			cursor_index += 1;
 		}
 		if (cursor_index < stamp_text.len && stamp_text[cursor_index].is_digit())
 		{
-			offset_minutes = read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index);
+			if (!read_the_stamp_digits_at_the_cursor_index(stamp_text, &cursor_index, &offset_minutes))
+			{
+				return false;
+			}
+		}
+		if (offset_hours > 23 || offset_minutes > 59)
+		{
+			return false;
 		}
 		offset_seconds = offset_hours * 3600 + offset_minutes * 60;
 		if (is_negative_offset_flag)
