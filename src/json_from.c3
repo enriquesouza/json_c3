@@ -66,6 +66,31 @@ fn bool check_if_the_text_is_a_json_value(String json_text)
 	return @ok(parse_document(json_text));
 }
 
+fn bool find_the_first_absent_field(Object* document, String[] required_fields, String* out_absent_field)
+{
+	if (document == null)
+	{
+		return false;
+	}
+	foreach (String field : required_fields)
+	{
+		if (field.len == 0)
+		{
+			continue;
+		}
+		if (try document.get(field))
+		{
+			continue;
+		}
+		if (out_absent_field != null)
+		{
+			*out_absent_field = field;
+		}
+		return true;
+	}
+	return false;
+}
+
 fn String? canonicalize(String json_text)
 {
 	Object*? document = parse_document(json_text);
