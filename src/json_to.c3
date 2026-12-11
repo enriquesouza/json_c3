@@ -351,7 +351,71 @@ fn String the_real_number_wire_text(double real_number_value)
     {
         return "null";
     }
-    return string::tformat("%.17g", real_number_value);
+    String shortest_text = string::tformat("%.17g", real_number_value);
+    for (int precision = 1; precision < 17; precision += 1)
+    {
+        String precision_format = string::tformat("%%.%dg", precision);
+        String candidate_text   = string::tformat(precision_format, real_number_value);
+        if (try parsed_value = candidate_text.to_double())
+        {
+            if (parsed_value == real_number_value)
+            {
+                shortest_text = candidate_text;
+                break;
+            }
+        }
+    }
+    return normalize_the_real_number_wire_text(shortest_text);
+}
+
+fn String normalize_the_real_number_wire_text(String number_text)
+{
+    DString normalized;
+    normalized.tinit();
+    bool has_dot_or_exponent = false;
+    sz index = 0;
+    while (index < number_text.len)
+    {
+        char symbol = number_text[index];
+        if (symbol == 'e' || symbol == 'E')
+        {
+            has_dot_or_exponent = true;
+            normalized.append_char('e');
+            index += 1;
+            if (index < number_text.len && number_text[index] == '+')
+            {
+                index += 1;
+            }
+            else
+            {
+                if (index < number_text.len && number_text[index] == '-')
+                {
+                    normalized.append_char('-');
+                    index += 1;
+                }
+            }
+            sz leading_zero_count = 0;
+            while (index + leading_zero_count < number_text.len
+				&& number_text[index + leading_zero_count] == '0'
+				&& index + leading_zero_count + 1 < number_text.len)
+            {
+                leading_zero_count += 1;
+            }
+            index += leading_zero_count;
+            continue;
+        }
+        if (symbol == '.')
+        {
+            has_dot_or_exponent = true;
+        }
+        normalized.append_char(symbol);
+        index += 1;
+    }
+    if (!has_dot_or_exponent)
+    {
+        normalized.append(".0");
+    }
+    return normalized.str_view();
 }
 
 fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_format_text)

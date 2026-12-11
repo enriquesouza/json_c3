@@ -225,10 +225,10 @@ fn void pins_the_double_door() @test
 		TheListingDto listing;
 		fill_the_listing(&listing, { });
 		listing.nightly_price = 1.0;
-		assert(to_json{TheListingDto}(&listing).contains("\"nightly_price\":1,"), "1.0 prints without the ryu .0");
+		assert(to_json{TheListingDto}(&listing).contains("\"nightly_price\":1.0,"), "integral doubles keep the ryu .0");
 		listing.nightly_price = 1e20;
 		assert(to_json{TheListingDto}(&listing)
-			.contains("\"nightly_price\":1e+20,"), "huge magnitudes print exponent text");
+			.contains("\"nightly_price\":1e20,"), "huge magnitudes print the ryu exponent without plus or padding");
 		listing.nightly_price = 12.5;
 		assert(to_json{TheListingDto}(&listing)
 			.contains("\"nightly_price\":12.5,"), "the fractional price prints shortest");
