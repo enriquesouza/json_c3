@@ -19,6 +19,8 @@ Pure stdlib — the parser is `std::encoding::json`, the DOM is `std::collection
 | `canonicalize(String text)` | `String?` — the same document compact, every object's keys sorted bytewise |
 | `withoutKeys(Object* document, String[] keys)` | `Object*` — the document without the named keys |
 | `find_the_first_absent_field(Object* document, String[] required_fields, String* out_absent_field)` | `bool` — the first required key the document lacks, in the caller's order; an explicit `null` counts as present |
+| `find_the_first_absent_field_in_json(String text, String[] required_fields, String* out_absent_field)` | `bool` — the same walk straight from the text, so a caller never holds an `Object*`; text that does not parse lacks every field |
+| `missing_field_error_text(String field, String text)` | `String` — serde's ``missing field `x` at line L column C``, the position being the end of the text without trailing blanks |
 | `checkIfTheTextIsAJsonValue(String text)` | `bool` — the parse gate |
 
 Faults: `JSON_BODY_REFUSED` (a parse: malformed, past the depth law) and `JSON_FIELD_NOT_FOUND` (a bind: the payload's kind is not the member's kind).

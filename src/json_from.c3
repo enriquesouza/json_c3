@@ -91,6 +91,29 @@ fn bool find_the_first_absent_field(Object* document, String[] required_fields, 
 	return false;
 }
 
+fn bool find_the_first_absent_field_in_json(String json_text, String[] required_fields, String* out_absent_field)
+{
+	Object*? document = parse_document(json_text);
+	if (catch document)
+	{
+		Object* empty_document = object::new_obj(tmem);
+		return find_the_first_absent_field(empty_document, required_fields, out_absent_field);
+	}
+	return find_the_first_absent_field(document, required_fields, out_absent_field);
+}
+
+fn String missing_field_error_text(String field_name, String json_text)
+{
+	String consumed_text = json_text.trim_right();
+	long line_number = 1 + (long)consumed_text.count("\n");
+	sz line_start_index = 0;
+	if (try last_newline_index = consumed_text.rindex_of_char('\n'))
+	{
+		line_start_index = last_newline_index + 1;
+	}
+	return string::tformat("missing field `%s` at line %d column %d", field_name, line_number, consumed_text.len - line_start_index);
+}
+
 fn String? canonicalize(String json_text)
 {
 	Object*? document = parse_document(json_text);
@@ -185,7 +208,7 @@ fn bool stays_within_the_nesting_law(String text)
 
 fn void write_the_document_value(DString* out, Object* node, bool sort_keys_flag)
 {
-	if (node.type == void*::typeid)
+	if (node.is_null())
 	{
 		out.append("null");
 		return;
@@ -233,7 +256,7 @@ fn void write_the_document_value(DString* out, Object* node, bool sort_keys_flag
 		{
 			key_texts.push(key_text);
 		};
-		sort::insertionsort(key_texts.array_view(), &compare_the_texts_bytewise);
+		sort::insertionsort(key_texts.array_view());
 		foreach (key_index, key_text : key_texts.array_view())
 		{
 			if (key_index > 0)
@@ -286,11 +309,9 @@ macro void? @bind_the_json_members($Type, Object* node, #slot)
 							var $FieldType = $field.type;
 							$if $FieldType::is_generic(Maybe):
 								Maybe{String}* raw_maybe_slot = &#slot.$field;
-								raw_maybe_slot.value      = raw_text;
-								raw_maybe_slot.has_value  = true;
+								raw_maybe_slot.set(raw_text);
 							$else
-								String* raw_text_slot = alloc::new(tmem, String);
-								*raw_text_slot = raw_text;
+								String* raw_text_slot = alloc::clone(tmem, raw_text);
 								String** raw_slot = &#slot.$field;
 								*raw_slot = raw_text_slot;
 							$endif
@@ -308,13 +329,13 @@ fn void? bind_the_json_maybe(Object* node, MaybeSlot* slot)<MaybeSlot>
 {
 	if (node.is_null())
 	{
-		slot.has_value = false;
-		slot.value = {};
+		slot.reset();
 		return;
 	}
 	var $Inner = MaybeSlot::generic_args[0];
-	bind_the_json_value{$Inner}(node, &slot.value)!;
-	slot.has_value = true;
+	$Inner inner_value;
+	bind_the_json_value{$Inner}(node, &inner_value)!;
+	slot.set(inner_value);
 }
 
 fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
@@ -395,37 +416,28 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 		$case ANY:
 			if (node.is_int())
 			{
-				double* number_slot = alloc::new(tmem, double);
-				*number_slot = (double)node.i;
-				*slot = number_slot;
+				*slot = alloc::clone(tmem, (double)node.i);
 				return;
 			}
 			if (node.is_float())
 			{
-				double* number_slot = alloc::new(tmem, double);
-				*number_slot = node.f;
-				*slot = number_slot;
+				*slot = alloc::clone(tmem, node.f);
 				return;
 			}
 			if (node.is_string())
 			{
-				String* text_slot = alloc::new(tmem, String);
-				*text_slot = node.s;
-				*slot = text_slot;
+				*slot = alloc::clone(tmem, node.s);
 				return;
 			}
 			if (node.is_bool())
 			{
-				bool* boolean_slot = alloc::new(tmem, bool);
-				*boolean_slot = node.b;
-				*slot = boolean_slot;
+				*slot = alloc::clone(tmem, node.b);
 				return;
 			}
 			if (node.is_array())
 			{
 				sz element_count     = node.get_len();
-				long[]* numbers_slot = alloc::new(tmem, long[]);
-				long[] numbers       = alloc::new_array(tmem, long, element_count);
+				long[] numbers = alloc::new_array(tmem, long, element_count);
 				for (sz element_index = 0; element_index < element_count; element_index += 1)
 				{
 					Object* element = node.get_at(element_index);
@@ -435,8 +447,7 @@ fn void? bind_the_json_value(Object* node, Slot* slot)<Slot>
 					}
 					numbers[element_index] = (long)element.i;
 				}
-				*numbers_slot = numbers;
-				*slot = numbers_slot;
+				*slot = alloc::clone(tmem, numbers);
 				return;
 			}
 			return JSON_FIELD_NOT_FOUND~;
@@ -585,11 +596,12 @@ fn bool read_the_stamp_digits_at_the_cursor_index(String stamp_text, sz* cursor_
 	while (*cursor_index_pointer < stamp_text.len && stamp_text[*cursor_index_pointer].is_digit())
 	{
 		long digit_value = (long)(stamp_text[*cursor_index_pointer] - '0');
-		if (whole_number > (JSON_MAXIMUM_STAMP_FIELD_VALUE - digit_value) / 10)
+		long? next_value = whole_number.overflow_mul(10).overflow_add(digit_value);
+		if (catch next_value)
 		{
 			return false;
 		}
-		whole_number = whole_number * 10 + digit_value;
+		whole_number = next_value;
 		*cursor_index_pointer += 1;
 	}
 	*out_field_value = whole_number;
@@ -774,19 +786,23 @@ fn bool parse_the_stamp_text_as_time(String stamp_text, Time* out_time_value)
 		return false;
 	}
 	long day_count    = count_the_days_since_the_unix_epoch(year_value, month_value, day_value);
-	long unix_seconds = day_count * 86400 + hour_value * 3600 + minute_value * 60 + second_value - offset_seconds;
-	*out_time_value = (Time)(unix_seconds * (long)time::SEC + fraction_microseconds);
+	*out_time_value = (Time)(
+		time::day(day_count)
+		+ time::hour(hour_value)
+		+ time::min(minute_value)
+		+ time::sec(second_value - offset_seconds)
+		+ time::us(fraction_microseconds)
+	);
 	return true;
 }
 
 fn sz skip_the_day_first_stamp_blanks(String stamp_text, sz cursor_index)
 {
-	sz skipped_index = cursor_index;
-	while (skipped_index < stamp_text.len && stamp_text[skipped_index].is_blank())
+	if (cursor_index >= stamp_text.len)
 	{
-		skipped_index += 1;
+		return cursor_index;
 	}
-	return skipped_index;
+	return stamp_text.len - stamp_text[cursor_index..].trim_left(" \t").len;
 }
 
 fn bool read_the_day_first_stamp_number(
@@ -797,19 +813,22 @@ fn bool read_the_day_first_stamp_number(
 )
 {
 	sz digit_start_index = skip_the_day_first_stamp_blanks(stamp_text, *cursor_index_pointer);
-	long number_value    = 0;
-	sz digit_count       = 0;
+	sz digit_count = 0;
 	while (digit_count < maximum_digit_count && digit_start_index + digit_count < stamp_text.len
 		&& stamp_text[digit_start_index + digit_count].is_digit())
 	{
-		number_value = number_value * 10 + (long)(stamp_text[digit_start_index + digit_count] - '0');
 		digit_count += 1;
 	}
 	if (digit_count == 0)
 	{
 		return false;
 	}
-	*out_number_value = number_value;
+	long? parsed_value = stamp_text[digit_start_index : digit_count].to_long();
+	if (catch parsed_value)
+	{
+		return false;
+	}
+	*out_number_value = parsed_value;
 	*cursor_index_pointer = digit_start_index + digit_count;
 	return true;
 }
@@ -826,12 +845,12 @@ fn bool read_the_day_first_stamp_separator(String stamp_text, sz* cursor_index_p
 
 fn int get_the_days_in_the_stamp_month(long year_value, long month_value)
 {
-	int[12] month_day_counts = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-	if (month_value == 2 && ((year_value % 4 == 0 && year_value % 100 != 0) || year_value % 400 == 0))
+	Month month = Month::from_ordinal((int)month_value - 1);
+	if (month.leap && ((year_value % 4 == 0 && year_value % 100 != 0) || year_value % 400 == 0))
 	{
 		return 29;
 	}
-	return month_day_counts[(int)month_value - 1];
+	return month.days;
 }
 
 fn bool check_the_day_first_stamp_numbers(
@@ -861,12 +880,7 @@ fn bool read_the_time_from_the_day_first_stamp_text(String stamp_text, Time* out
 		return false;
 	}
 	String trimmed_stamp_text = stamp_text.trim_charset();
-	sz trimmed_end_index      = trimmed_stamp_text.len;
-	if (trimmed_end_index > 0 && trimmed_stamp_text[trimmed_end_index - 1] == 'Z')
-	{
-		trimmed_end_index -= 1;
-	}
-	String stamp     = trimmed_stamp_text[:trimmed_end_index];
+	String stamp = trimmed_stamp_text.strip_suffix("Z");
 	sz cursor_index  = 0;
 	long day_value   = 0;
 	long month_value = 0;
@@ -922,8 +936,7 @@ fn bool read_the_time_from_the_day_first_stamp_text(String stamp_text, Time* out
 		return false;
 	}
 	long day_count    = count_the_days_since_the_unix_epoch(year_value, month_value, day_value);
-	long unix_seconds = day_count * JSON_ONE_DAY_IN_SECONDS + hour_value * JSON_ONE_HOUR_IN_SECONDS + minute_value * 60;
-	*out_time_value = (Time)(unix_seconds * (long)time::SEC);
+	*out_time_value = (Time)(time::day(day_count) + time::hour(hour_value) + time::min(minute_value));
 	return true;
 }
 
@@ -964,8 +977,7 @@ fn bool read_the_time_from_the_clock_stamp_text(String stamp_text, Time* out_tim
 	{
 		return false;
 	}
-	long unix_seconds = hour_value * JSON_ONE_HOUR_IN_SECONDS + minute_value * 60 + second_value;
-	*out_time_value = (Time)(unix_seconds * (long)time::SEC);
+	*out_time_value = (Time)(time::hour(hour_value) + time::min(minute_value) + time::sec(second_value));
 	return true;
 }
 

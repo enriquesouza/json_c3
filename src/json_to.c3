@@ -206,30 +206,32 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                 out.append("null");
                 return;
             }
-            double any_number_sample = 0.0;
-            String any_text_sample = "";
-            bool any_boolean_sample = false;
-            long[] any_list_sample = {};
-            if (value.type == @typeid(any_number_sample))
+            if (try any_number = value.to(double))
             {
-                out.append(the_real_number_wire_text(*(double*)value.ptr));
+                out.append(the_real_number_wire_text(any_number));
                 return;
             }
-            if (value.type == @typeid(any_text_sample))
+            if (try any_text = value.to(String))
             {
-                append_the_json_string(out, *(String*)value.ptr);
+                append_the_json_string(out, any_text);
                 return;
             }
-            if (value.type == @typeid(any_boolean_sample))
+            if (try any_boolean = value.to(bool))
             {
-                out.append(*(bool*)value.ptr ? "true" : "false");
+                if (any_boolean)
+                {
+                    out.append("true");
+                }
+                else
+                {
+                    out.append("false");
+                }
                 return;
             }
-            if (value.type == @typeid(any_list_sample))
+            if (try any_numbers = value.to(long[]))
             {
-                long[]* any_numbers = (long[]*)value.ptr;
                 out.append("[");
-                foreach (any_number_index, any_number_value : *any_numbers)
+                foreach (any_number_index, any_number_value : any_numbers)
                 {
                     if (any_number_index > 0)
                     {
@@ -370,52 +372,31 @@ fn String the_real_number_wire_text(double real_number_value)
 
 fn String normalize_the_real_number_wire_text(String number_text)
 {
-    DString normalized;
-    normalized.tinit();
-    bool has_dot_or_exponent = false;
-    sz index = 0;
-    while (index < number_text.len)
+    if (try exp_index = number_text.index_of_chars("eE"))
     {
-        char symbol = number_text[index];
-        if (symbol == 'e' || symbol == 'E')
+        String mantissa = number_text[:exp_index];
+        String exponent = number_text[exp_index + 1..].strip_prefix("+");
+        String sign = "";
+        if (exponent.starts_with("-"))
         {
-            has_dot_or_exponent = true;
-            normalized.append_char('e');
-            index += 1;
-            if (index < number_text.len && number_text[index] == '+')
-            {
-                index += 1;
-            }
-            else
-            {
-                if (index < number_text.len && number_text[index] == '-')
-                {
-                    normalized.append_char('-');
-                    index += 1;
-                }
-            }
-            sz leading_zero_count = 0;
-            while (index + leading_zero_count < number_text.len
-				&& number_text[index + leading_zero_count] == '0'
-				&& index + leading_zero_count + 1 < number_text.len)
-            {
-                leading_zero_count += 1;
-            }
-            index += leading_zero_count;
-            continue;
+            sign = "-";
+            exponent = exponent[1..];
         }
-        if (symbol == '.')
+        if (exponent.len > 0)
         {
-            has_dot_or_exponent = true;
+            exponent = exponent.trim_left("0");
+            if (!exponent.len)
+            {
+                exponent = "0";
+            }
         }
-        normalized.append_char(symbol);
-        index += 1;
+        return string::tformat("%se%s%s", mantissa, sign, exponent);
     }
-    if (!has_dot_or_exponent)
+    if (!number_text.contains_char('.'))
     {
-        normalized.append(".0");
+        return string::tformat("%s.0", number_text);
     }
-    return normalized.str_view();
+    return number_text;
 }
 
 fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_format_text)
