@@ -174,7 +174,7 @@ fn void inspect_payload(String json_text)
 			String[1] hidden = { "secret_token" };
 			if (try sanitized = json_c3::without_keys_in_json(canon, hidden[..]))
 			{
-				_ = sanitized;
+				(void)sanitized;
 			}
 		}
 	};
