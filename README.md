@@ -79,14 +79,30 @@ DateTime stamp     @JsonDtFormat("minutes");   // "YYYY-MM-DD HH:MM"
 - **Memory**: every text, slice and pointee lives on the caller's pool — call the doors inside an `@pool`.
 - **Doubles** are the library's one deliberate divergence from `serde_json`'s ryu: the stdlib `%.17g` spelling, pinned by the tests.
 
-## Build
+## Build & Dependencies
 
-```
-c3c build      # build/json_c3.c3l
-c3c test       # 53 tests
+Zero external dependencies — `json_c3` uses only the C3 standard library (`c3c 0.8.x`), with no C libraries required.
+
+```sh
+c3c build          # build/json_c3.c3l
+c3c test           # 53 tests
+c3c benchmark bench
 ```
 
 Depend on it from another project the way any `.c3l` is consumed: put `json_c3.c3l` on a `dependency-search-paths` entry and list `json_c3` under `dependencies`.
+
+## Benchmarks
+
+Measured on Apple M3 Max (16 cores, macOS arm64), `c3c 0.8.6` (LLVM 23.1.2), `-O3` (`c3c benchmark bench --benchmark-csv-report`):
+
+| Benchmark | Iterations | Avg Latency | StdDev | Throughput |
+| --- | ---: | ---: | ---: | ---: |
+| `to_json_small_struct` | 50,000 | 1.31 us | 3.02 us | ~761k ops/s |
+| `from_json_small_struct` | 50,000 | 643 ns | 518 ns | ~1.56M ops/s |
+| `to_json_list_50_items` | 5,000 | 63.60 us | 7.22 us | ~15.7k pages/s (~786k items/s) |
+| `from_json_list_50_items` | 5,000 | 39.93 us | 5.20 us | ~25.0k pages/s (~1.25M items/s) |
+| `canonicalize_nested_document` | 10,000 | 1.54 us | 608 ns | ~651k ops/s |
+| `parse_rfc3339_timestamp` | 100,000 | 115 ns | 130 ns | ~8.70M ops/s |
 
 ## Why the internals are public
 

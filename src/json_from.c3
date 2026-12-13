@@ -1053,6 +1053,27 @@ fn Time? parse_the_stamp_text_as_accepted_time(String stamp_text)
 	return read_the_time_from_the_clock_stamp_text(stamp_text);
 }
 
+fn DateTime build_the_date_time_from_time(Time instant) @local
+{
+	long instant_useconds = (long)instant;
+	long remainder_useconds = instant_useconds % 1000000;
+	if (remainder_useconds >= 0)
+	{
+		return datetime::from_time(instant);
+	}
+	if (instant_useconds - remainder_useconds >= long::min + 1000000)
+	{
+		DateTime value = datetime::from_time((Time)(instant_useconds - remainder_useconds - 1000000));
+		value.usec = (int)(1000000 + remainder_useconds);
+		value.time = instant;
+		return value;
+	}
+	DateTime fallback = datetime::from_time((Time)(instant_useconds - remainder_useconds));
+	fallback.usec = (int)(1000000 + remainder_useconds);
+	fallback.time = instant;
+	return fallback;
+}
+
 fn DateTime? read_the_date_time_from_the_stamp_text(String stamp_text)
 {
 	Time? parsed_time = parse_the_stamp_text_as_accepted_time(stamp_text);
@@ -1060,7 +1081,7 @@ fn DateTime? read_the_date_time_from_the_stamp_text(String stamp_text)
 	{
 		return JSON_FIELD_NOT_FOUND~;
 	}
-	return datetime::from_time(parsed_time);
+	return build_the_date_time_from_time(parsed_time);
 }
 
 fn TzDateTime? read_the_tz_date_time_from_the_stamp_text(String stamp_text)
@@ -1070,5 +1091,5 @@ fn TzDateTime? read_the_tz_date_time_from_the_stamp_text(String stamp_text)
 	{
 		return JSON_FIELD_NOT_FOUND~;
 	}
-	return datetime::from_time_tz(parsed_time, 0);
+	return build_the_date_time_from_time(parsed_time).with_gmt_offset(0);
 }
