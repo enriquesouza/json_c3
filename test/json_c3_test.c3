@@ -11,25 +11,25 @@ struct TheLocationDto
 	int zip_number;
 }
 
-struct TheListingDto
+struct TheItemDto
 {
 	String title_text;
-	int room_count;
-	double nightly_price;
+	int part_count;
+	double unit_price;
 	bool is_active_flag;
 	String* note_text;
 	TheLocationDto location;
-	String[] photo_url_texts;
+	String[] image_url_texts;
 	String internal_note_text @JsonSkip;
 	String contract_id_text @JsonName("contract_id");
 	uint view_count;
 }
 
-struct TheBookingDto
+struct TheOrderDto
 {
-	String guest_name_text @JsonName("guest");
+	String customer_name_text @JsonName("customer");
 	String audit_text @JsonSkip;
-	int nights_count;
+	int item_count;
 }
 
 struct TheStampedDto
@@ -44,7 +44,7 @@ struct TheStampedDto
 struct TheCollectionsDto
 {
 	List{long} numbers;
-	List{TheBookingDto} bookings;
+	List{TheOrderDto} orders;
 	SortedMap{String, long} sorted_marks;
 	HashMap{String, bool} flags;
 	Object* extra_document;
@@ -60,10 +60,10 @@ struct TheMaybeDto
 {
 	String title_text;
 	Maybe{String} note_text;
-	Maybe{double} nightly_price;
+	Maybe{double} unit_price;
 	Maybe{long} view_count;
 	Maybe{DateTime} deleted_at_stamp;
-	Maybe{String[]} photo_url_texts;
+	Maybe{String[]} image_url_texts;
 }
 
 struct TheMaybeTagsDto
@@ -72,15 +72,15 @@ struct TheMaybeTagsDto
 	Maybe{String} result @JsonRaw;
 }
 
-alias TheBookingList = List{TheBookingDto};
+alias TheOrderList = List{TheOrderDto};
 
-const String THE_LISTING_WIRE_TEXT = "{\"title_text\":\"Casa Azul\",\"room_count\":3,\"nightly_price\":450.5,\"is_active_flag\":true,\"note_text\":null,\"location\":{\"city_text\":\"Florianopolis\",\"zip_number\":88015},\"photo_url_texts\":[\"a.jpg\",\"b.jpg\"],\"contract_id\":\"CT-12\",\"view_count\":12}";
+const String THE_ITEM_WIRE_TEXT = "{\"title_text\":\"Blue Widget\",\"part_count\":3,\"unit_price\":450.5,\"is_active_flag\":true,\"note_text\":null,\"location\":{\"city_text\":\"Lisbon\",\"zip_number\":1100},\"image_url_texts\":[\"a.jpg\",\"b.jpg\"],\"contract_id\":\"CT-12\",\"view_count\":12}";
 
-const String THE_STAMPED_WIRE_TEXT = "{\"name_text\":\"Reserva\",\"created_at_stamp\":\"1970-01-01T00:00:00.000000Z\",\"updated_at_stamp\":\"1970-01-01T00:00:00.999999Z\",\"minute_stamp\":\"2024-02-29 12:30\",\"deleted_at_stamp\":null}";
+const String THE_STAMPED_WIRE_TEXT = "{\"name_text\":\"Order\",\"created_at_stamp\":\"1970-01-01T00:00:00.000000Z\",\"updated_at_stamp\":\"1970-01-01T00:00:00.999999Z\",\"minute_stamp\":\"2024-02-29 12:30\",\"deleted_at_stamp\":null}";
 
-const String THE_MAYBE_WIRE_TEXT = "{\"title_text\":\"Casa Verde\",\"note_text\":\"vista para o mar\",\"nightly_price\":320.5,\"view_count\":7,\"deleted_at_stamp\":\"2024-02-29T12:30:00.000000Z\",\"photo_url_texts\":[\"c.jpg\"]}";
+const String THE_MAYBE_WIRE_TEXT = "{\"title_text\":\"Green Widget\",\"note_text\":\"ships in a gift box\",\"unit_price\":320.5,\"view_count\":7,\"deleted_at_stamp\":\"2024-02-29T12:30:00.000000Z\",\"image_url_texts\":[\"c.jpg\"]}";
 
-const String THE_MAYBE_NULLS_WIRE_TEXT = "{\"title_text\":\"Casa Verde\",\"note_text\":null,\"nightly_price\":null,\"view_count\":null,\"deleted_at_stamp\":null,\"photo_url_texts\":null}";
+const String THE_MAYBE_NULLS_WIRE_TEXT = "{\"title_text\":\"Green Widget\",\"note_text\":null,\"unit_price\":null,\"view_count\":null,\"deleted_at_stamp\":null,\"image_url_texts\":null}";
 
 const String THE_MAYBE_TAGS_PRESENT_WIRE_TEXT = "{\"miles\":18.5,\"result\":{\"inner\":42}}";
 
@@ -88,17 +88,17 @@ const String THE_MAYBE_TAGS_ABSENT_WIRE_TEXT = "{\"result\":null}";
 
 const long LEAP_STAMP_MICROSECONDS = 1709209845123456;
 
-fn void fill_the_listing(TheListingDto* listing, String[] photo_url_texts) @private
+fn void fill_the_item(TheItemDto* item, String[] image_url_texts) @private
 {
-	TheLocationDto location = { .city_text = "Florianopolis", .zip_number = 88015 };
-	*listing = {
-		.title_text = "Casa Azul",
-		.room_count = 3,
-		.nightly_price = 450.5,
+	TheLocationDto location = { .city_text = "Lisbon", .zip_number = 1100 };
+	*item = {
+		.title_text = "Blue Widget",
+		.part_count = 3,
+		.unit_price = 450.5,
 		.is_active_flag = true,
 		.note_text = null,
 		.location = location,
-		.photo_url_texts = photo_url_texts,
+		.image_url_texts = image_url_texts,
 		.internal_note_text = "never publish",
 		.contract_id_text = "CT-12",
 		.view_count = 12,
@@ -134,12 +134,12 @@ fn void pins_the_wire_order_is_the_declaration_order() @test
 {
 	@pool()
 	{
-		String[2] photo_url_texts = { "a.jpg", "b.jpg" };
-		TheListingDto listing;
-		fill_the_listing(&listing, photo_url_texts[..]);
-		assert(to_json{TheListingDto}(
-			&listing
-		) == THE_LISTING_WIRE_TEXT, "the wire order is the declaration order, byte for byte");
+		String[2] image_url_texts = { "a.jpg", "b.jpg" };
+		TheItemDto item;
+		fill_the_item(&item, image_url_texts[..]);
+		assert(to_json{TheItemDto}(
+			&item
+		) == THE_ITEM_WIRE_TEXT, "the wire order is the declaration order, byte for byte");
 	};
 }
 
@@ -147,16 +147,16 @@ fn void pins_the_pointer_member_writes_null_and_filled() @test
 {
 	@pool()
 	{
-		String[2] photo_url_texts = { "a.jpg", "b.jpg" };
-		TheListingDto listing;
-		fill_the_listing(&listing, photo_url_texts[..]);
-		assert(to_json{TheListingDto}(&listing)
+		String[2] image_url_texts = { "a.jpg", "b.jpg" };
+		TheItemDto item;
+		fill_the_item(&item, image_url_texts[..]);
+		assert(to_json{TheItemDto}(&item)
 			.contains("\"note_text\":null"), "a null pointer member writes the explicit null");
-		String note_text = "handover at 3pm";
-		listing.note_text = &note_text;
-		String filled_text = to_json{TheListingDto}(&listing);
+		String note_text = "deliver at 3pm";
+		item.note_text = &note_text;
+		String filled_text = to_json{TheItemDto}(&item);
 		assert(filled_text.contains(
-			"\"note_text\":\"handover at 3pm\""
+			"\"note_text\":\"deliver at 3pm\""
 		), "a filled pointer member writes the value behind it");
 		assert(!filled_text.contains("\"note_text\":null"), "a filled pointer member never writes null");
 	};
@@ -166,22 +166,22 @@ fn void pins_the_escape_table_is_serde_exact() @test
 {
 	@pool()
 	{
-		TheListingDto listing;
-		fill_the_listing(&listing, { });
-		listing.title_text = "a\"b\\c\bd";
-		listing.location.city_text = "S\bt \"Velha\"";
-		String[1] photo_url_texts = { "café.jpg" };
-		listing.photo_url_texts = photo_url_texts[..];
-		String wire_text = to_json{TheListingDto}(&listing);
+		TheItemDto item;
+		fill_the_item(&item, { });
+		item.title_text = "a\"b\\c\bd";
+		item.location.city_text = "S\bt \"Velha\"";
+		String[1] image_url_texts = { "café.jpg" };
+		item.image_url_texts = image_url_texts[..];
+		String wire_text = to_json{TheItemDto}(&item);
 		assert(wire_text.contains(
 			"\"title_text\":\"a\\\"b\\\\c\\bd\""
 		), "the title escapes through the serde-exact table");
 		assert(wire_text.contains("\"city_text\":\"S\\bt \\\"Velha\\\"\""), "the nested string escapes the same way");
 		assert(wire_text.contains(
-			"\"photo_url_texts\":[\"café.jpg\""
+			"\"image_url_texts\":[\"café.jpg\""
 		), "the UTF-8 multibyte run passes through untouched");
-		listing.title_text = "\u0001\u001f";
-		assert(to_json{TheListingDto}(&listing)
+		item.title_text = "\u0001\u001f";
+		assert(to_json{TheItemDto}(&item)
 			.contains("\"title_text\":\"\\u0001\\u001f\""), "the control bytes spell the lowercase hex escapes");
 	};
 }
@@ -190,19 +190,19 @@ fn void pins_zero_false_and_empty_are_values() @test
 {
 	@pool()
 	{
-		TheListingDto listing;
-		fill_the_listing(&listing, { });
-		listing.title_text = "";
-		listing.room_count = 0;
-		listing.nightly_price = 0.0;
-		listing.is_active_flag = false;
-		listing.contract_id_text = "";
-		String wire_text = to_json{TheListingDto}(&listing);
+		TheItemDto item;
+		fill_the_item(&item, { });
+		item.title_text = "";
+		item.part_count = 0;
+		item.unit_price = 0.0;
+		item.is_active_flag = false;
+		item.contract_id_text = "";
+		String wire_text = to_json{TheItemDto}(&item);
 		assert(wire_text.contains("\"title_text\":\"\""), "the empty text is a value");
-		assert(wire_text.contains("\"room_count\":0"), "zero is a value");
-		assert(wire_text.contains("\"nightly_price\":0"), "0.0 prints without the ryu .0");
+		assert(wire_text.contains("\"part_count\":0"), "zero is a value");
+		assert(wire_text.contains("\"unit_price\":0"), "0.0 prints without the ryu .0");
 		assert(wire_text.contains("\"is_active_flag\":false"), "false is a value");
-		assert(wire_text.contains("\"photo_url_texts\":[]"), "the empty slice writes []");
+		assert(wire_text.contains("\"image_url_texts\":[]"), "the empty slice writes []");
 		assert(wire_text.contains("\"contract_id\":\"\""), "the renamed key spells the tag");
 	};
 }
@@ -211,10 +211,10 @@ fn void pins_the_attrmacro_tags_walk_the_same_wire() @test
 {
 	@pool()
 	{
-		TheBookingDto booking = { .guest_name_text = "Bia", .audit_text = "never", .nights_count = 2 };
-		assert(to_json{TheBookingDto}(
-			&booking
-		) == "{\"guest\":\"Bia\",\"nights_count\":2}", "the rename and skip tags spell the declared keys only");
+		TheOrderDto order = { .customer_name_text = "Bia", .audit_text = "never", .item_count = 2 };
+		assert(to_json{TheOrderDto}(
+			&order
+		) == "{\"customer\":\"Bia\",\"item_count\":2}", "the rename and skip tags spell the declared keys only");
 	};
 }
 
@@ -222,19 +222,19 @@ fn void pins_the_double_door() @test
 {
 	@pool()
 	{
-		TheListingDto listing;
-		fill_the_listing(&listing, { });
-		listing.nightly_price = 1.0;
-		assert(to_json{TheListingDto}(&listing).contains("\"nightly_price\":1.0,"), "integral doubles keep the ryu .0");
-		listing.nightly_price = 1e20;
-		assert(to_json{TheListingDto}(&listing)
-			.contains("\"nightly_price\":1e20,"), "huge magnitudes print the ryu exponent without plus or padding");
-		listing.nightly_price = 12.5;
-		assert(to_json{TheListingDto}(&listing)
-			.contains("\"nightly_price\":12.5,"), "the fractional price prints shortest");
-		listing.nightly_price = 0.0 / 0.0;
-		assert(to_json{TheListingDto}(&listing)
-			.contains("\"nightly_price\":null,"), "nan travels as null, exactly like serde_json");
+		TheItemDto item;
+		fill_the_item(&item, { });
+		item.unit_price = 1.0;
+		assert(to_json{TheItemDto}(&item).contains("\"unit_price\":1.0,"), "integral doubles keep the ryu .0");
+		item.unit_price = 1e20;
+		assert(to_json{TheItemDto}(&item)
+			.contains("\"unit_price\":1e20,"), "huge magnitudes print the ryu exponent without plus or padding");
+		item.unit_price = 12.5;
+		assert(to_json{TheItemDto}(&item)
+			.contains("\"unit_price\":12.5,"), "the fractional price prints shortest");
+		item.unit_price = 0.0 / 0.0;
+		assert(to_json{TheItemDto}(&item)
+			.contains("\"unit_price\":null,"), "nan travels as null, exactly like serde_json");
 	};
 }
 
@@ -242,20 +242,20 @@ fn void pins_the_round_trip_restores_the_dto() @test
 {
 	@pool()
 	{
-		TheListingDto bound_listing = bind_or_stop{TheListingDto}(THE_LISTING_WIRE_TEXT);
-		assert(bound_listing.title_text == "Casa Azul", "the title binds");
-		assert(bound_listing.room_count == 3, "the room count binds");
-		assert(bound_listing.nightly_price == 450.5, "the nightly price binds");
-		assert(bound_listing.is_active_flag, "the active flag binds");
-		assert(bound_listing.note_text == null, "the explicit null leaves the pointer null");
-		assert(bound_listing.location.city_text == "Florianopolis", "the nested city binds");
-		assert(bound_listing.location.zip_number == 88015, "the nested zip binds");
-		assert(bound_listing.photo_url_texts.len == 2, "the array length binds");
-		assert(bound_listing.photo_url_texts[0] == "a.jpg"
-			&& bound_listing.photo_url_texts[1] == "b.jpg", "the array elements bind");
-		assert(bound_listing.contract_id_text == "CT-12", "the renamed key binds into the declared member");
-		assert(bound_listing.view_count == 12, "the unsigned member binds");
-		assert(to_json{TheListingDto}(&bound_listing) == THE_LISTING_WIRE_TEXT, "the round trip is byte-exact");
+		TheItemDto bound_item = bind_or_stop{TheItemDto}(THE_ITEM_WIRE_TEXT);
+		assert(bound_item.title_text == "Blue Widget", "the title binds");
+		assert(bound_item.part_count == 3, "the part count binds");
+		assert(bound_item.unit_price == 450.5, "the unit price binds");
+		assert(bound_item.is_active_flag, "the active flag binds");
+		assert(bound_item.note_text == null, "the explicit null leaves the pointer null");
+		assert(bound_item.location.city_text == "Lisbon", "the nested city binds");
+		assert(bound_item.location.zip_number == 1100, "the nested zip binds");
+		assert(bound_item.image_url_texts.len == 2, "the array length binds");
+		assert(bound_item.image_url_texts[0] == "a.jpg"
+			&& bound_item.image_url_texts[1] == "b.jpg", "the array elements bind");
+		assert(bound_item.contract_id_text == "CT-12", "the renamed key binds into the declared member");
+		assert(bound_item.view_count == 12, "the unsigned member binds");
+		assert(to_json{TheItemDto}(&bound_item) == THE_ITEM_WIRE_TEXT, "the round trip is byte-exact");
 	};
 }
 
@@ -263,28 +263,28 @@ fn void pins_the_absent_and_null_keys() @test
 {
 	@pool()
 	{
-		TheListingDto absent_listing = bind_or_stop{TheListingDto}("{\"title_text\":\"T\",\"contract_id\":\"CT\"}");
-		assert(absent_listing.note_text == null, "the absent key leaves the pointer null");
-		assert(absent_listing.title_text == "T", "the bound member binds");
-		assert(absent_listing.room_count == 0, "the absent number reads zero");
-		assert(absent_listing.nightly_price == 0.0, "the absent double reads zero");
-		assert(absent_listing.is_active_flag == false, "the absent bool reads false");
-		assert(absent_listing.location.city_text.len == 0, "the absent nested dto reads zero");
-		assert(absent_listing.photo_url_texts.len == 0, "the absent array reads empty");
-		assert(absent_listing.internal_note_text.len == 0, "the skipped member never reads");
-		assert(absent_listing.contract_id_text == "CT", "the renamed key binds");
-		TheListingDto null_listing = bind_or_stop{TheListingDto}("{\"note_text\":null}");
-		assert(null_listing.note_text == null, "the explicit null leaves the pointer null");
-		TheListingDto filled_listing = bind_or_stop{TheListingDto}("{\"note_text\":\"late check-in\"}");
-		assert(filled_listing.note_text != null, "the present key allocates the pointee");
-		assert(*filled_listing.note_text == "late check-in", "the pointee binds");
-		TheBookingDto booking = bind_or_stop{TheBookingDto}("{\"guest\":\"Bia\",\"nights_count\":2,\"other\":1}");
-		assert(booking.guest_name_text == "Bia", "the renamed key binds");
-		assert(booking.nights_count == 2, "the plain key binds");
-		assert(booking.audit_text.len == 0, "the skipped member never reads");
-		assert(to_json{TheBookingDto}(
-			&booking
-		) == "{\"guest\":\"Bia\",\"nights_count\":2}", "unknown payload keys are ignored");
+		TheItemDto absent_item = bind_or_stop{TheItemDto}("{\"title_text\":\"T\",\"contract_id\":\"CT\"}");
+		assert(absent_item.note_text == null, "the absent key leaves the pointer null");
+		assert(absent_item.title_text == "T", "the bound member binds");
+		assert(absent_item.part_count == 0, "the absent number reads zero");
+		assert(absent_item.unit_price == 0.0, "the absent double reads zero");
+		assert(absent_item.is_active_flag == false, "the absent bool reads false");
+		assert(absent_item.location.city_text.len == 0, "the absent nested dto reads zero");
+		assert(absent_item.image_url_texts.len == 0, "the absent array reads empty");
+		assert(absent_item.internal_note_text.len == 0, "the skipped member never reads");
+		assert(absent_item.contract_id_text == "CT", "the renamed key binds");
+		TheItemDto null_item = bind_or_stop{TheItemDto}("{\"note_text\":null}");
+		assert(null_item.note_text == null, "the explicit null leaves the pointer null");
+		TheItemDto filled_item = bind_or_stop{TheItemDto}("{\"note_text\":\"late delivery\"}");
+		assert(filled_item.note_text != null, "the present key allocates the pointee");
+		assert(*filled_item.note_text == "late delivery", "the pointee binds");
+		TheOrderDto order = bind_or_stop{TheOrderDto}("{\"customer\":\"Bia\",\"item_count\":2,\"other\":1}");
+		assert(order.customer_name_text == "Bia", "the renamed key binds");
+		assert(order.item_count == 2, "the plain key binds");
+		assert(order.audit_text.len == 0, "the skipped member never reads");
+		assert(to_json{TheOrderDto}(
+			&order
+		) == "{\"customer\":\"Bia\",\"item_count\":2}", "unknown payload keys are ignored");
 	};
 }
 
@@ -293,34 +293,34 @@ fn void pins_the_type_mismatch_faults() @test
 	@pool()
 	{
 		assert(@catch(
-			from_json{TheListingDto}("{\"room_count\":\"three\"}")
+			from_json{TheItemDto}("{\"part_count\":\"three\"}")
 		) == JSON_FIELD_NOT_FOUND, "a text is not a number");
 		assert(@catch(
-			from_json{TheListingDto}("{\"room_count\":true}")
+			from_json{TheItemDto}("{\"part_count\":true}")
 		) == JSON_FIELD_NOT_FOUND, "a boolean is not a number");
 		assert(@catch(
-			from_json{TheListingDto}("{\"title_text\":12}")
+			from_json{TheItemDto}("{\"title_text\":12}")
 		) == JSON_FIELD_NOT_FOUND, "a number is not a text");
 		assert(@catch(
-			from_json{TheListingDto}("{\"is_active_flag\":1}")
+			from_json{TheItemDto}("{\"is_active_flag\":1}")
 		) == JSON_FIELD_NOT_FOUND, "a number is not a boolean");
 		assert(@catch(
-			from_json{TheListingDto}("{\"is_active_flag\":\"true\"}")
+			from_json{TheItemDto}("{\"is_active_flag\":\"true\"}")
 		) == JSON_FIELD_NOT_FOUND, "a text is not a boolean");
 		assert(@catch(
-			from_json{TheListingDto}("{\"nightly_price\":null}")
+			from_json{TheItemDto}("{\"unit_price\":null}")
 		) == JSON_FIELD_NOT_FOUND, "null is not a value member");
 		assert(@catch(
-			from_json{TheListingDto}("{\"view_count\":-1}")
+			from_json{TheItemDto}("{\"view_count\":-1}")
 		) == JSON_FIELD_NOT_FOUND, "a negative whole number is not an unsigned member");
 		assert(@catch(
-			from_json{TheListingDto}("{\"location\":\"city\"}")
+			from_json{TheItemDto}("{\"location\":\"city\"}")
 		) == JSON_FIELD_NOT_FOUND, "a text is not a nested dto");
 		assert(@catch(
-			from_json{TheListingDto}("{\"photo_url_texts\":[\"a.jpg\",42]}")
+			from_json{TheItemDto}("{\"image_url_texts\":[\"a.jpg\",42]}")
 		) == JSON_FIELD_NOT_FOUND, "a wrong array element faults");
 		assert(@catch(
-			from_json{TheListingDto}("{\"note_text\":3}")
+			from_json{TheItemDto}("{\"note_text\":3}")
 		) == JSON_FIELD_NOT_FOUND, "a number is not a string pointee");
 	};
 }
@@ -329,9 +329,9 @@ fn void pins_the_float_members_accept_whole_numbers() @test
 {
 	@pool()
 	{
-		assert(bind_or_stop{TheListingDto}(
-			"{\"nightly_price\":450}"
-		).nightly_price == 450.0, "the whole number reads as the same double");
+		assert(bind_or_stop{TheItemDto}(
+			"{\"unit_price\":450}"
+		).unit_price == 450.0, "the whole number reads as the same double");
 	};
 }
 
@@ -339,14 +339,14 @@ fn void pins_the_refused_bodies() @test
 {
 	@pool()
 	{
-		assert(@catch(from_json{TheListingDto}("")) == JSON_BODY_REFUSED, "the empty body refuses");
-		assert(@catch(from_json{TheListingDto}("{\"title_text\":")) == JSON_BODY_REFUSED, "the malformed body refuses");
-		assert(@catch(from_json{TheListingDto}("[1,2]")) == JSON_BODY_REFUSED, "an array root refuses a struct dto");
+		assert(@catch(from_json{TheItemDto}("")) == JSON_BODY_REFUSED, "the empty body refuses");
+		assert(@catch(from_json{TheItemDto}("{\"title_text\":")) == JSON_BODY_REFUSED, "the malformed body refuses");
+		assert(@catch(from_json{TheItemDto}("[1,2]")) == JSON_BODY_REFUSED, "an array root refuses a struct dto");
 		assert(@catch(
-			from_json{TheListingDto}("{\"title_text\":\"a\"} // comment")
+			from_json{TheItemDto}("{\"title_text\":\"a\"} // comment")
 		) == JSON_BODY_REFUSED, "the strict flavor refuses comments");
 		assert(@catch(
-			from_json{TheListingDto}("{\"a\":1,}")
+			from_json{TheItemDto}("{\"a\":1,}")
 		) == JSON_BODY_REFUSED, "the strict flavor refuses trailing commas");
 	};
 }
@@ -367,31 +367,31 @@ fn void pins_the_slice_doors() @test
 {
 	@pool()
 	{
-		TheBookingDto[2] bookings    = {
-			{ .guest_name_text = "Ana", .nights_count = 4 },
-			{ .guest_name_text = "Bia", .nights_count = 2 }
+		TheOrderDto[2] orders    = {
+			{ .customer_name_text = "Ana", .item_count = 4 },
+			{ .customer_name_text = "Bia", .item_count = 2 }
 		};
-		TheBookingDto[] booking_view = bookings[..];
-		assert(to_json{TheBookingDto[]}(
-			&booking_view
-		) == "[{\"guest\":\"Ana\",\"nights_count\":4},{\"guest\":\"Bia\",\"nights_count\":2}]", "the slice spells the array wire");
-		TheBookingDto[] empty_view = { };
-		assert(to_json{TheBookingDto[]}(&empty_view) == "[]", "the empty slice spells []");
-		assert(to_json{TheBookingDto[2]}(
-			&bookings
-		) == "[{\"guest\":\"Ana\",\"nights_count\":4},{\"guest\":\"Bia\",\"nights_count\":2}]", "the fixed array spells the array wire");
-		TheBookingDto[] bound_view = bind_or_stop{TheBookingDto[]}(
-			"[{\"guest\":\"Ana\",\"nights_count\":4},{\"guest\":\"Bia\",\"nights_count\":2}]"
+		TheOrderDto[] order_view = orders[..];
+		assert(to_json{TheOrderDto[]}(
+			&order_view
+		) == "[{\"customer\":\"Ana\",\"item_count\":4},{\"customer\":\"Bia\",\"item_count\":2}]", "the slice spells the array wire");
+		TheOrderDto[] empty_view = { };
+		assert(to_json{TheOrderDto[]}(&empty_view) == "[]", "the empty slice spells []");
+		assert(to_json{TheOrderDto[2]}(
+			&orders
+		) == "[{\"customer\":\"Ana\",\"item_count\":4},{\"customer\":\"Bia\",\"item_count\":2}]", "the fixed array spells the array wire");
+		TheOrderDto[] bound_view = bind_or_stop{TheOrderDto[]}(
+			"[{\"customer\":\"Ana\",\"item_count\":4},{\"customer\":\"Bia\",\"item_count\":2}]"
 		);
 		assert(bound_view.len == 2, "the top-level array binds");
-		assert(bound_view[1].guest_name_text == "Bia", "the top-level array elements bind");
-		assert(to_json{TheBookingDto[]}(
+		assert(bound_view[1].customer_name_text == "Bia", "the top-level array elements bind");
+		assert(to_json{TheOrderDto[]}(
 			&bound_view
-		) == "[{\"guest\":\"Ana\",\"nights_count\":4},{\"guest\":\"Bia\",\"nights_count\":2}]", "the slice round trip is byte-exact");
+		) == "[{\"customer\":\"Ana\",\"item_count\":4},{\"customer\":\"Bia\",\"item_count\":2}]", "the slice round trip is byte-exact");
 		assert(@catch(
-			from_json{TheBookingDto[]}("{\"guest\":\"Ana\"}")
+			from_json{TheOrderDto[]}("{\"customer\":\"Ana\"}")
 		) == JSON_FIELD_NOT_FOUND, "an object root refuses an array dto");
-		assert(@catch(from_json{TheBookingDto[]}("[{\"guest\":1}]")) == JSON_FIELD_NOT_FOUND, "a wrong element faults");
+		assert(@catch(from_json{TheOrderDto[]}("[{\"customer\":1}]")) == JSON_FIELD_NOT_FOUND, "a wrong element faults");
 	};
 }
 
@@ -399,16 +399,16 @@ fn void pins_the_list_doors() @test
 {
 	@pool()
 	{
-		TheBookingList bookings = { .allocator = tmem };
-		bookings.push({ .guest_name_text = "Ana", .nights_count = 4 });
-		assert(to_json{TheBookingList}(
-			&bookings
-		) == "[{\"guest\":\"Ana\",\"nights_count\":4}]", "the list spells the array wire");
-		TheBookingList empty_bookings = { .allocator = tmem };
-		assert(to_json{TheBookingList}(&empty_bookings) == "[]", "the empty list spells []");
-		TheBookingList bound_list = bind_or_stop{TheBookingList}("[{\"guest\":\"Bia\",\"nights_count\":2}]");
+		TheOrderList orders = { .allocator = tmem };
+		orders.push({ .customer_name_text = "Ana", .item_count = 4 });
+		assert(to_json{TheOrderList}(
+			&orders
+		) == "[{\"customer\":\"Ana\",\"item_count\":4}]", "the list spells the array wire");
+		TheOrderList empty_orders = { .allocator = tmem };
+		assert(to_json{TheOrderList}(&empty_orders) == "[]", "the empty list spells []");
+		TheOrderList bound_list = bind_or_stop{TheOrderList}("[{\"customer\":\"Bia\",\"item_count\":2}]");
 		assert(bound_list.len() == 1, "the top-level list binds");
-		assert(bound_list[0].guest_name_text == "Bia", "the top-level list element binds");
+		assert(bound_list[0].customer_name_text == "Bia", "the top-level list element binds");
 	};
 }
 
@@ -418,39 +418,39 @@ fn void pins_the_collections_members() @test
 	{
 		TheCollectionsDto collections = {
 			.numbers = { .allocator = tmem },
-			.bookings = { .allocator = tmem },
+			.orders = { .allocator = tmem },
 		};
 		collections.sorted_marks.tinit();
 		collections.flags.tinit();
 		collections.numbers.push(3);
 		collections.numbers.push(11);
-		collections.bookings.push({ .guest_name_text = "Ana", .nights_count = 4 });
+		collections.orders.push({ .customer_name_text = "Ana", .item_count = 4 });
 		collections.sorted_marks.set("zeta", 2);
 		collections.sorted_marks.set("alpha", 1);
-		collections.flags.set("wifi", true);
+		collections.flags.set("express", true);
 		String wire_text = to_json{TheCollectionsDto}(&collections);
 		assert(wire_text.contains("\"numbers\":[3,11]"), "the number list spells its array");
 		assert(wire_text.contains(
-			"\"bookings\":[{\"guest\":\"Ana\",\"nights_count\":4}]"
+			"\"orders\":[{\"customer\":\"Ana\",\"item_count\":4}]"
 		), "the dto list spells its array of objects");
 		assert(wire_text.contains(
 			"\"sorted_marks\":{\"alpha\":1,\"zeta\":2}"
 		), "the sorted map spells its keys in order");
-		assert(wire_text.contains("\"flags\":{\"wifi\":true}"), "the hash map spells its entry");
+		assert(wire_text.contains("\"flags\":{\"express\":true}"), "the hash map spells its entry");
 		assert(wire_text.contains("\"extra_document\":null"), "the absent document pointer spells null");
-		Object*? parsed_document = parse_document("{\"any\":[1,true,\"x\"]}");
+		Object*? parsed_document = parse_document(tmem, "{\"any\":[1,true,\"x\"]}");
 		collections.extra_document = parsed_document!!;
 		assert(to_json{TheCollectionsDto}(&collections)
 			.contains("\"extra_document\":{\"any\":[1,true,\"x\"]}"), "the document pointer re-emits its DOM verbatim");
 		TheCollectionsDto bound_collections = bind_or_stop{TheCollectionsDto}(
-			"{\"numbers\":[3,11],\"bookings\":[{\"guest\":\"Bia\",\"nights_count\":2}],\"sorted_marks\":{\"alpha\":1},\"flags\":{\"wifi\":true},\"extra_document\":{\"any\":null}}"
+			"{\"numbers\":[3,11],\"orders\":[{\"customer\":\"Bia\",\"item_count\":2}],\"sorted_marks\":{\"alpha\":1},\"flags\":{\"express\":true},\"extra_document\":{\"any\":null}}"
 		);
 		assert(bound_collections.numbers.len() == 2, "the number list binds");
 		assert(bound_collections.numbers[1] == 11, "the number list elements bind");
-		assert(bound_collections.bookings.len() == 1, "the dto list binds");
-		assert(bound_collections.bookings[0].guest_name_text == "Bia", "the dto list element binds");
+		assert(bound_collections.orders.len() == 1, "the dto list binds");
+		assert(bound_collections.orders[0].customer_name_text == "Bia", "the dto list element binds");
 		assert(bound_collections.sorted_marks.get("alpha") ?? 0 == 1, "the sorted map binds");
-		assert(bound_collections.flags.get("wifi") ?? false, "the hash map binds");
+		assert(bound_collections.flags.get("express") ?? false, "the hash map binds");
 		assert(bound_collections.extra_document != null, "the document pointer binds");
 		assert(@catch(
 			from_json{TheCollectionsDto}("{\"numbers\":5}")
@@ -546,7 +546,7 @@ fn void pins_the_stamp_arms() @test
 	@pool()
 	{
 		TheStampedDto stamped = {
-			.name_text = "Reserva",
+			.name_text = "Order",
 			.created_at_stamp = datetime::from_time((Time)0),
 			.updated_at_stamp = datetime::from_time_tz((Time)999999, 0),
 			.minute_stamp = datetime::from_time((Time)1709209800000000),
@@ -560,7 +560,7 @@ fn void pins_the_stamp_arms() @test
 				"\"deleted_at_stamp\":\"2024-02-29T12:30:45.123456Z\""
 			), "the leap day renders the civil date the instant spells");
 		TheStampedDto bound_dto = bind_or_stop{TheStampedDto}(THE_STAMPED_WIRE_TEXT);
-		assert(bound_dto.name_text == "Reserva", "the text member binds beside the stamps");
+		assert(bound_dto.name_text == "Order", "the text member binds beside the stamps");
 		assert(bound_dto.created_at_stamp.time == (Time)0, "the epoch anchor binds as zero");
 		assert(bound_dto.updated_at_stamp.date_time.time == (Time)999999, "the maximum-microseconds anchor binds");
 		assert(bound_dto.updated_at_stamp.gmt_offset == 0, "the parsed TzDateTime carries the UTC spelling");
@@ -683,23 +683,25 @@ fn void pins_the_document_doors() @test
 	@pool()
 	{
 		assert(canonicalize(
+			tmem,
 			"{\"b\":1,\"a\":{\"z\":true,\"y\":[3,1.5,\"q\\\"x\"]}}"
 		)!! == "{\"a\":{\"y\":[3,1.5,\"q\\\"x\"],\"z\":true},\"b\":1}", "canonicalize sorts every object's keys bytewise and compacts");
 		assert(canonicalize(
+			tmem,
 			" {\"n\" : null , \"t\" : \"é\" } "
 		)!! == "{\"n\":null,\"t\":\"é\"}", "canonicalize drops the whitespace and keeps the UTF-8 run");
-		assert(canonicalize("[]")!! == "[]", "an empty array canonicalizes");
-		assert(canonicalize("{}")!! == "{}", "an empty object canonicalizes");
-		assert(@catch(canonicalize("{\"a\":")) == JSON_BODY_REFUSED, "the malformed text refuses");
-			Object*? parsed_document  = parse_document("{\"token\":\"secret\",\"keep\":1}");
-			Object* redacted_document = without_keys(parsed_document!!, { "token" });
+		assert(canonicalize(tmem, "[]")!! == "[]", "an empty array canonicalizes");
+		assert(canonicalize(tmem, "{}")!! == "{}", "an empty object canonicalizes");
+		assert(@catch(canonicalize(tmem, "{\"a\":")) == JSON_BODY_REFUSED, "the malformed text refuses");
+			Object*? parsed_document  = parse_document(tmem, "{\"token\":\"secret\",\"keep\":1}");
+			Object* redacted_document = without_keys(tmem, parsed_document!!, { "token" });
 			assert(to_json{Object*}(
 				&redacted_document
 			) == "{\"keep\":1}", "the redaction drops the named keys and keeps the rest");
 			assert(without_keys_in_json(
-				"{\"visible_text\":\"ocr\",\"raw_text\":\"x\",\"room\":\"sala\"}",
+				"{\"visible_text\":\"ocr\",\"raw_text\":\"x\",\"aisle\":\"north\"}",
 				{ "visible_text", "raw_text" }
-			)!! == "{\"room\":\"sala\"}", "without_keys_in_json drops named keys from raw JSON text");
+			)!! == "{\"aisle\":\"north\"}", "without_keys_in_json drops named keys from raw JSON text");
 			assert(@catch(without_keys_in_json("[1,2]", { "a" })) == JSON_BODY_REFUSED, "without_keys_in_json refuses non-object JSON");
 			assert(@catch(from_json{DateTime}("\"2024-02-31T00:00:00Z\"")) == JSON_FIELD_NOT_FOUND, "the year-first stamp refuses a nonexistent day");
 			assert(from_json{DateTime}("\"2024-02-29T00:00:00Z\"")!!.format(tmem, DateTimeFormat.DATEONLY) == "2024-02-29", "the year-first stamp accepts the leap day");
@@ -847,7 +849,7 @@ struct TestAnyDto
 {
 	long* count;
 	any* coordinate;
-	any* listing_ids;
+	any* item_ids;
 	String* label;
 }
 
@@ -856,7 +858,7 @@ fn void test_any_binds_and_renders_the_native_scalar_or_list() @test
 	@pool()
 	{
 		TestAnyDto? body = from_json{TestAnyDto}(
-			"{\"count\":3,\"coordinate\":-23.5,\"listing_ids\":[7,9],\"label\":\"near\"}"
+			"{\"count\":3,\"coordinate\":-23.5,\"item_ids\":[7,9],\"label\":\"near\"}"
 		);
 		assert(@ok(body), "the any members bind");
 		TestAnyDto dto       = body!!;
@@ -868,8 +870,8 @@ fn void test_any_binds_and_renders_the_native_scalar_or_list() @test
 		), "the number any holds a double");
 		assert(dto.coordinate != null && *(double*)dto.coordinate.ptr == -23.5, "the number any carries its value");
 		assert(dto.label != null && *dto.label == "near", "the plain text binds beside the anys");
-		assert(dto.listing_ids != null, "the integer array any binds");
-		long[]* ids = (long[]*)dto.listing_ids.ptr;
+		assert(dto.item_ids != null, "the integer array any binds");
+		long[]* ids = (long[]*)dto.item_ids.ptr;
 		assert(ids.len == 2 && (*ids)[1] == 9, "the integer array any carries the list");
 		TestAnyDto? text_body = from_json{TestAnyDto}("{\"coordinate\":\"-23,5\"}");
 		assert(@ok(
@@ -879,7 +881,7 @@ fn void test_any_binds_and_renders_the_native_scalar_or_list() @test
 		), "a text coordinate any holds the text");
 		assert(to_json{TestAnyDto}(
 			&dto
-		) == "{\"count\":3,\"coordinate\":-23.5,\"listing_ids\":[7,9],\"label\":\"near\"}", "the anys render their held native value");
+		) == "{\"count\":3,\"coordinate\":-23.5,\"item_ids\":[7,9],\"label\":\"near\"}", "the anys render their held native value");
 	};
 }
 
@@ -905,20 +907,20 @@ fn void pins_the_maybe_members_write_values_and_nulls() @test
 {
 	@pool()
 	{
-		String[1] photos_storage = { "c.jpg" };
+		String[1] images_storage = { "c.jpg" };
 		DateTime deleted_stamp = { .year = 2024, .month = Month.FEBRUARY, .day = 29, .hour = 12, .min = 30 };
 		TheMaybeDto filled = {
-			.title_text = "Casa Verde",
-			.note_text = { .value = "vista para o mar", .has_value = true },
-			.nightly_price = { .value = 320.5, .has_value = true },
+			.title_text = "Green Widget",
+			.note_text = { .value = "ships in a gift box", .has_value = true },
+			.unit_price = { .value = 320.5, .has_value = true },
 			.view_count = { .value = 7, .has_value = true },
 			.deleted_at_stamp = { .value = deleted_stamp, .has_value = true },
-			.photo_url_texts = { .value = photos_storage[..], .has_value = true },
+			.image_url_texts = { .value = images_storage[..], .has_value = true },
 		};
 		String filled_json = to_json{TheMaybeDto}(&filled);
 		assert(filled_json == THE_MAYBE_WIRE_TEXT, "the filled maybe members render the golden, got %s", filled_json);
 
-		TheMaybeDto cleared = { .title_text = "Casa Verde" };
+		TheMaybeDto cleared = { .title_text = "Green Widget" };
 		String cleared_json = to_json{TheMaybeDto}(&cleared);
 		assert(cleared_json == THE_MAYBE_NULLS_WIRE_TEXT, "the absent maybe members render null, got %s", cleared_json);
 	};
@@ -938,9 +940,9 @@ fn void pins_the_maybe_round_trip_is_byte_exact() @test
 		assert(!nulls_dto.note_text.has_value, "an explicit null clears the slot");
 		assert(!nulls_dto.deleted_at_stamp.has_value, "an explicit null clears the stamp");
 
-		TheMaybeDto absent_dto = bind_or_stop{TheMaybeDto}("{\"title_text\":\"Casa Verde\"}");
-		assert(!absent_dto.nightly_price.has_value, "an absent key leaves the slot absent");
-		assert(!absent_dto.photo_url_texts.has_value, "an absent key leaves the slice absent");
+		TheMaybeDto absent_dto = bind_or_stop{TheMaybeDto}("{\"title_text\":\"Green Widget\"}");
+		assert(!absent_dto.unit_price.has_value, "an absent key leaves the slot absent");
+		assert(!absent_dto.image_url_texts.has_value, "an absent key leaves the slice absent");
 	};
 }
 
@@ -967,7 +969,7 @@ fn void pins_the_maybe_tags_walk_the_same_wire() @test
 
 struct TheRangeDto
 {
-	int room_count;
+	int part_count;
 	uint view_count;
 	short floor_count;
 	ushort gate_count;
@@ -982,13 +984,13 @@ fn void pins_the_out_of_range_whole_numbers_refuse() @test
 	@pool()
 	{
 		assert(@catch(
-			from_json{TheRangeDto}("{\"room_count\":4294967298}")
+			from_json{TheRangeDto}("{\"part_count\":4294967298}")
 		) == JSON_FIELD_NOT_FOUND, "a whole number past the int slot refuses");
 		assert(@catch(
-			from_json{TheRangeDto}("{\"room_count\":2147483648}")
+			from_json{TheRangeDto}("{\"part_count\":2147483648}")
 		) == JSON_FIELD_NOT_FOUND, "int max plus one refuses");
 		assert(@catch(
-			from_json{TheRangeDto}("{\"room_count\":-2147483649}")
+			from_json{TheRangeDto}("{\"part_count\":-2147483649}")
 		) == JSON_FIELD_NOT_FOUND, "int min minus one refuses");
 		assert(@catch(
 			from_json{TheRangeDto}("{\"view_count\":-1}")
@@ -1018,9 +1020,9 @@ fn void pins_the_out_of_range_whole_numbers_refuse() @test
 			from_json{int[]}("[2147483648]")
 		) == JSON_FIELD_NOT_FOUND, "an out-of-range element refuses inside the slice");
 		TheRangeDto bound_dto = bind_or_stop{TheRangeDto}(
-			"{\"room_count\":2147483647,\"view_count\":4294967295,\"floor_count\":32767,\"gate_count\":65535,\"window_numbers\":[2147483647,-2147483648],\"extra_numbers\":[2147483646],\"late_count\":-2147483648,\"bonus_count\":4294967295}"
+			"{\"part_count\":2147483647,\"view_count\":4294967295,\"floor_count\":32767,\"gate_count\":65535,\"window_numbers\":[2147483647,-2147483648],\"extra_numbers\":[2147483646],\"late_count\":-2147483648,\"bonus_count\":4294967295}"
 		);
-		assert(bound_dto.room_count == 2147483647, "int max binds");
+		assert(bound_dto.part_count == 2147483647, "int max binds");
 		assert(bound_dto.view_count == 4294967295, "uint max binds");
 		assert(bound_dto.floor_count == 32767 && bound_dto.gate_count == 65535, "the narrow slots bind their maxima");
 		assert(bound_dto.window_numbers[0] == 2147483647

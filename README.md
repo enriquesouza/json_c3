@@ -3,8 +3,8 @@
 JSON for [C3](https://c3-lang.org) the way C# does it: hand the compiler a pointer and it writes the wire.
 
 ```c3
-String text = json_c3::toJson{Listing}(&listing);
-Listing? listing = json_c3::fromJson{Listing}(text);
+String text = json_c3::to_json{Item}(&item);
+Item? item = json_c3::from_json{Item}(text);
 ```
 
 Pure stdlib — the parser is `std::encoding::json`, the DOM is `std::collections::object`. No C libraries, no dependencies, no comments in source.
@@ -13,15 +13,16 @@ Pure stdlib — the parser is `std::encoding::json`, the DOM is `std::collection
 
 | door | answers |
 |---|---|
-| `toJson{T}(T* value)` | the compact wire text of any value, by reflection |
-| `fromJson{T}(String text)` | `T?` — the same walk backwards, same tags |
-| `parseDocument(String text)` | `Object*?` — the strict DOM of any text (object, array or scalar root) |
-| `canonicalize(String text)` | `String?` — the same document compact, every object's keys sorted bytewise |
-| `withoutKeys(Object* document, String[] keys)` | `Object*` — the document without the named keys |
-| `find_the_first_absent_field(Object* document, String[] required_fields, String* out_absent_field)` | `bool` — the first required key the document lacks, in the caller's order; an explicit `null` counts as present |
+| `to_json{T}(T* value)` | the compact wire text of any value, by reflection |
+| `from_json{T}(String text)` | `T?` — the same walk backwards, same tags |
+| `parse_document(Allocator allocator, String text)` | `Object*?` — the strict DOM of any text (object, array or scalar root) |
+| `canonicalize(Allocator allocator, String text)` | `String?` — the same document compact, every object's keys sorted bytewise |
+| `without_keys(Allocator allocator, Object* document, String[] keys)` | `Object*` — the document without the named keys |
+| `without_keys_in_json(String text, String[] keys)` | `String?` — drops named keys from raw JSON text |
+| `find_the_first_absent_field(Object* document, String[] required_fields)` | `String?` — the first required key the document lacks, in the caller's order (or `NOT_FOUND~`); an explicit `null` counts as present |
 | `find_the_first_absent_field_in_json(String text, String[] required_fields, String* out_absent_field)` | `bool` — the same walk straight from the text, so a caller never holds an `Object*`; text that does not parse lacks every field |
 | `missing_field_error_text(String field, String text)` | `String` — serde's ``missing field `x` at line L column C``, the position being the end of the text without trailing blanks |
-| `checkIfTheTextIsAJsonValue(String text)` | `bool` — the parse gate |
+| `check_if_the_text_is_a_json_value(String text)` | `bool` — the parse gate |
 
 Faults: `JSON_BODY_REFUSED` (a parse: malformed, past the depth law) and `JSON_FIELD_NOT_FOUND` (a bind: the payload's kind is not the member's kind).
 
@@ -30,16 +31,16 @@ Faults: `JSON_BODY_REFUSED` (a parse: malformed, past the depth law) and `JSON_F
 The type between the braces is the whole type — the one macro answers a struct, a slice, a list, a map, a primitive:
 
 ```c3
-json_c3::toJson{Listing}(&listing);
-json_c3::toJson{Listing[]}(&slice);
-json_c3::toJson{ListingList}(&list);
-json_c3::fromJson{ListingList}(text);
+json_c3::to_json{Item}(&item);
+json_c3::to_json{Item[]}(&slice);
+json_c3::to_json{ItemList}(&list);
+json_c3::from_json{ItemList}(text);
 ```
 
-`c3c 0.8.6` refuses a nested generic written inline in the specializer (`toJson{List{Listing}}`), so a list travels under an alias — one line per list type:
+`c3c 0.8.6` refuses a nested generic written inline in the specializer (`to_json{List{Item}}`), so a list travels under an alias — one line per list type:
 
 ```c3
-alias ListingList = List{Listing};
+alias ItemList = List{Item};
 ```
 
 ## The struct IS the contract
@@ -82,11 +83,11 @@ DateTime stamp     @JsonDtFormat("minutes");   // "YYYY-MM-DD HH:MM"
 
 ```
 c3c build      # build/json_c3.c3l
-c3c test       # 19 tests
+c3c test       # 53 tests
 ```
 
 Depend on it from another project the way any `.c3l` is consumed: put `json_c3.c3l` on a `dependency-search-paths` entry and list `json_c3` under `dependencies`.
 
 ## Why the internals are public
 
-`toJson` and `fromJson` are macros, and a macro expands in the caller's module — so the walkers they call (`writeTheJsonValue`, `bindTheJsonValue`, …) must be reachable from there. They are the engine's organs, not doors: call the six above.
+`to_json` and `from_json` are macros, and a macro expands in the caller's module — so the walkers they call (`write_the_json_value`, `bind_the_json_value`, …) must be reachable from there. They are the engine's organs, not doors: call the doors above.

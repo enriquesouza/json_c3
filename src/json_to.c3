@@ -21,10 +21,31 @@ const String[32] JSON_ESCAPE_TEXTS = {
     "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007", "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f", "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017", "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
 };
 
+enum JsonDtFormat : (String tag)
+{
+    DEFAULT { "" },
+    TIME    { "time" },
+    DATE    { "date" },
+    SECONDS { "seconds" },
+    MINUTES { "minutes" },
+}
+
+fn JsonDtFormat json_dt_format_from_tag(String tag_text)
+{
+    foreach (format : JsonDtFormat::values)
+    {
+        if (format.tag == tag_text)
+        {
+            return format;
+        }
+    }
+    return JsonDtFormat.DEFAULT;
+}
+
 macro String to_json(Value* value) <Value>
 {
     DString out = dstring::temp();
-    write_the_json_value{Value}(&out, *value, "");
+    write_the_json_value{Value}(&out, *value, JsonDtFormat.DEFAULT);
     return out.str_view();
 }
 
@@ -37,7 +58,7 @@ macro String @the_wire_key_of_the_member($field)
     return wire_key_text;
 }
 
-macro void @write_the_json_members($Type, DString* out, #value, String inherited_dt_format_text)
+macro void @write_the_json_members($Type, DString* out, #value, JsonDtFormat inherited_dt_format)
 {
     bool first_member_flag = true;
     $foreach $field : $Type::members:
@@ -68,27 +89,27 @@ macro void @write_the_json_members($Type, DString* out, #value, String inherited
                     out.append(*#value.$field);
                 }
             $else
-                String dt_format_text = inherited_dt_format_text;
+                JsonDtFormat dt_format = inherited_dt_format;
                 $if $field.has_tag("json_dt_format"):
-                    dt_format_text = $field.get_tag("json_dt_format");
+                    dt_format = json_dt_format_from_tag($field.get_tag("json_dt_format"));
                 $endif
                 $if ($FieldType::kind == TypeKind.POINTER || $FieldType::is_generic(Maybe)) && $field.has_tag("json_omit_null"):
                     $if $FieldType::is_generic(Maybe):
                         if (#value.$field.has_value)
                         {
                             write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
-                            write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
+                            write_the_json_value{$FieldType}(out, #value.$field, dt_format);
                         }
                     $else
                         if (#value.$field != null)
                         {
                             write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
-                            write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
+                            write_the_json_value{$FieldType}(out, #value.$field, dt_format);
                         }
                     $endif
                 $else
                     write_the_json_member_head(out, @the_wire_key_of_the_member($field), &first_member_flag);
-                    write_the_json_value{$FieldType}(out, #value.$field, dt_format_text);
+                    write_the_json_value{$FieldType}(out, #value.$field, dt_format);
                 $endif
             $endif
             $endif
@@ -139,14 +160,14 @@ macro StructJsonKind the_struct_json_kind($Ty) @const
 	return STRUCT_JSON_DOCUMENT;
 }
 
-fn void write_the_json_value(DString* out, Value value, String dt_format_text) <Value>
+fn void write_the_json_value(DString* out, Value value, JsonDtFormat dt_format) <Value>
 {
-    (void)dt_format_text;
+    (void)dt_format;
     $if has_json_encode(Value):
         Object* encoded = value.encode();
         write_the_document_value(out, encoded, false);
         return;
-    $endif
+    $else
     $switch Value::kind:
         $case CONSTDEF:
         $case TYPEDEF:
@@ -154,7 +175,7 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                 append_the_json_string(out, value);
             $else
                 var $Inner = Value::inner;
-                write_the_json_value{$Inner}(out, ($Inner)value, dt_format_text);
+                write_the_json_value{$Inner}(out, ($Inner)value, dt_format);
             $endif
         $case SIGNED_INT:
         $case UNSIGNED_INT:
@@ -162,7 +183,14 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
         $case FLOAT:
             out.append(the_real_number_wire_text((double)value));
         $case BOOL:
-            out.append(value ? "true" : "false");
+            if (value)
+            {
+                out.append("true");
+            }
+            else
+            {
+                out.append("false");
+            }
         $case ENUM:
             append_the_json_string(out, value.wire);
         $case STRUCT:
@@ -176,15 +204,15 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                         {
                             out.append(",");
                         }
-                        write_the_json_value{$Element}(out, element_value, dt_format_text);
+                        write_the_json_value{$Element}(out, element_value, dt_format);
                     }
                     out.append("]");
                 $case STRUCT_JSON_MAP:
-                    write_the_json_value_map{Value}(out, &value, dt_format_text);
+                    write_the_json_value_map{Value}(out, &value, dt_format);
                 $case STRUCT_JSON_DATETIME:
-                    append_the_json_stamp(out, value, dt_format_text);
+                    append_the_json_stamp(out, value, dt_format);
                 $case STRUCT_JSON_TZDATETIME:
-                    append_the_json_stamp(out, value.date_time, dt_format_text);
+                    append_the_json_stamp(out, value.date_time, dt_format);
                 $case STRUCT_JSON_MAYBE:
                     var $MaybeInner = Value::generic_args[0];
                     if (!value.has_value)
@@ -193,11 +221,11 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                     }
                     else
                     {
-                        write_the_json_value{$MaybeInner}(out, value.value, dt_format_text);
+                        write_the_json_value{$MaybeInner}(out, value.value, dt_format);
                     }
                 $default:
                     out.append("{");
-                    @write_the_json_members(Value, out, &value, dt_format_text);
+                    @write_the_json_members(Value, out, &value, dt_format);
                     out.append("}");
             $endswitch
         $case ANY:
@@ -253,7 +281,7 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
             $if $Pointee == Object:
                 write_the_document_value(out, value, false);
             $else
-                write_the_json_value{$Pointee}(out, *value, dt_format_text);
+                write_the_json_value{$Pointee}(out, *value, dt_format);
             $endif
         $case SLICE:
         $case ARRAY:
@@ -265,20 +293,21 @@ fn void write_the_json_value(DString* out, Value value, String dt_format_text) <
                 {
                     out.append(",");
                 }
-                write_the_json_value{$Element}(out, element_value, dt_format_text);
+                write_the_json_value{$Element}(out, element_value, dt_format);
             }
             out.append("]");
         $default:
-            $error "json_c3::toJson: the member type is not serializable";
+            $error "json_c3::to_json: the member type is not serializable";
     $endswitch
+    $endif
 }
 
-fn void write_the_json_value_map(DString* out, Map* map, String dt_format_text) <Map>
+fn void write_the_json_value_map(DString* out, Map* map, JsonDtFormat dt_format) <Map>
 {
     $if Map::is_generic(HashMap) || Map::is_generic(SortedMap):
         var $Key = Map::generic_args[0];
         $if $Key != String:
-            $error "json_c3::toJson: a dynamic object needs text keys";
+            $error "json_c3::to_json: a dynamic object needs text keys";
         $endif
         var $Mapped = Map::generic_args[1];
         out.append("{");
@@ -293,7 +322,7 @@ fn void write_the_json_value_map(DString* out, Map* map, String dt_format_text) 
             first_entry_flag = false;
             append_the_json_string(out, entry.key);
             out.append(":");
-            write_the_json_value{$Mapped}(out, entry.value, dt_format_text);
+            write_the_json_value{$Mapped}(out, entry.value, dt_format);
         }
         out.append("}");
     $endif
@@ -399,41 +428,56 @@ fn String normalize_the_real_number_wire_text(String number_text)
     return number_text;
 }
 
-fn void append_the_json_stamp(DString* out, DateTime stamp_value, String dt_format_text)
+fn void append_the_json_stamp(DString* out, DateTime stamp_value, JsonDtFormat dt_format)
 {
-    if (dt_format_text == "time")
+    switch (dt_format)
     {
-        if (stamp_value.year == 1970 && stamp_value.month == Month.JANUARY && stamp_value.day == 2
-            && stamp_value.hour == 0 && stamp_value.min == 0)
-        {
-            append_the_json_string(out, "24:00");
-            return;
-        }
-        append_the_json_string(out, string::tformat("%02d:%02d", (int)stamp_value.hour, (int)stamp_value.min));
-        return;
+        case TIME:
+            if (stamp_value.year == 1970 && stamp_value.month == Month.JANUARY && stamp_value.day == 2
+                && stamp_value.hour == 0 && stamp_value.min == 0)
+            {
+                append_the_json_string(out, "24:00");
+                return;
+            }
+            append_the_json_string(out, string::tformat("%02d:%02d", (int)stamp_value.hour, (int)stamp_value.min));
+        case DATE:
+            append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.DATEONLY));
+        case SECONDS:
+            append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339));
+        case MINUTES:
+            append_the_json_string(out, string::tformat("%04d-%02d-%02d %02d:%02d",
+                stamp_value.year, stamp_value.month.ordinal + 1, (int)stamp_value.day, (int)stamp_value.hour, (int)stamp_value.min));
+        case DEFAULT:
+            if (stamp_value.usec < 0)
+            {
+                long instant_useconds   = (long)stamp_value.time;
+                long remainder_useconds = instant_useconds % 1000000;
+                if (instant_useconds - remainder_useconds >= long::min + 1000000)
+                {
+                    stamp_value      = datetime::from_time((Time)(instant_useconds - remainder_useconds - 1000000));
+                    stamp_value.usec = (int)(1000000 + remainder_useconds);
+                }
+                else
+                {
+                    stamp_value      = datetime::from_time((Time)(instant_useconds - remainder_useconds));
+                    stamp_value.usec = (int)(1000000 + remainder_useconds);
+                    if (stamp_value.sec > 0)
+                    {
+                        stamp_value.sec -= 1;
+                    }
+                    else if (stamp_value.min > 0)
+                    {
+                        stamp_value.min -= 1;
+                        stamp_value.sec = 59;
+                    }
+                    else if (stamp_value.hour > 0)
+                    {
+                        stamp_value.hour -= 1;
+                        stamp_value.min = 59;
+                        stamp_value.sec = 59;
+                    }
+                }
+            }
+            append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339MS));
     }
-    if (dt_format_text == "date")
-    {
-        append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.DATEONLY));
-        return;
-    }
-    if (dt_format_text == "seconds")
-    {
-        append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339));
-        return;
-    }
-    if (dt_format_text == "minutes")
-    {
-        append_the_json_string(out, string::tformat("%04d-%02d-%02d %02d:%02d",
-            stamp_value.year, stamp_value.month.ordinal + 1, (int)stamp_value.day, (int)stamp_value.hour, (int)stamp_value.min));
-        return;
-    }
-    if (stamp_value.usec < 0)
-    {
-        long instant_useconds   = (long)stamp_value.time;
-        long remainder_useconds = instant_useconds % 1000000;
-        stamp_value             = datetime::from_time((Time)(instant_useconds - remainder_useconds - 1000000));
-        stamp_value.usec        = (int)(1000000 + remainder_useconds);
-    }
-    append_the_json_string(out, stamp_value.format(tmem, DateTimeFormat.RFC3339MS));
 }
